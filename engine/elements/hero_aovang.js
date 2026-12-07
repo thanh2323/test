@@ -390,19 +390,24 @@ function drawLeg(hipX, hipY, footX, footY, isBack, rimCol, light, crouchAmt = 0)
   c.stroke();
 
   if (!isBack) {
-    // Túi hộp chiến thuật bên hông đùi
-    const px = lerp(hipX, kneeX, 0.42) - 9;
-    const py = lerp(hipY, kneeY, 0.34);
-    rrect(px, py, 20, 26, 4);
+    // Túi hộp chiến thuật bên hông đùi xoay bám theo góc nghiêng của đùi
+    const px = lerp(hipX, kneeX, 0.44);
+    const py = lerp(hipY, kneeY, 0.44);
+    const thighAng = Math.atan2(kneeY - hipY, kneeX - hipX) - Math.PI * 0.5;
+    c.save();
+    c.translate(px, py);
+    c.rotate(thighAng);
+    rrect(-9, -11, 18, 22, 4);
     c.fillStyle = PANTS_BASE;
     c.fill();
     c.strokeStyle = INK;
     c.lineWidth = 2.2;
     c.stroke();
     c.beginPath();
-    c.moveTo(px + 1, py + 7);
-    c.lineTo(px + 19, py + 7);
+    c.moveTo(-8, -4);
+    c.lineTo(8, -4);
     c.stroke();
+    c.restore();
 
     // Hai nếp gấp vải đầu gối
     c.strokeStyle = '#0D141C';

@@ -14,7 +14,7 @@ Tự sinh bằng `python3 scripts/brain_index.py`, đừng sửa tay.
 | `brain/rules/invariants.md` | kiểm tra ranh giới bất biến trước khi thiết kế tính năng, viết kịch bản hay xuất bản video. | 1.8 |
 | `brain/rules/long-storytelling.md` | lên cấu trúc, viết kịch bản và chia hồi cho Video dài 16:9 (6–12 phút). | 2.0 |
 | `brain/rules/shorts-storytelling.md` | lên ý tưởng, viết kịch bản và dàn cảnh cho video Shorts 9:16 (45–70 giây). | 1.9 |
-| `brain/rules/visual-style.md` | thiết kế mỹ thuật, viết `direction.md`, `props.js`, `build.py` hoặc chỉnh `engine/`. | 2.5 |
+| `brain/rules/visual-style.md` | thiết kế mỹ thuật, viết `direction.md`, `props.js`, `build.py` hoặc chỉnh `engine/`. | 3.7 |
 
 ## Quy trình từng bước
 

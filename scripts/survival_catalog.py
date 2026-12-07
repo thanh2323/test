@@ -271,7 +271,7 @@ def build_16x9_catalog_scene() -> tuple[dict, list[dict]]:
     add_shot(
         'hud16',
         '16:9 DAY · HUD + CALLOUT + SUBTITLE',
-        'Trời Firewatch · Chỉ số tăng 82% ▲ · Chú thích kỹ thuật & phụ đề',
+        'Trời Firewatch · Chỉ số tăng 82% (+18%) · Chú thích kỹ thuật & phụ đề',
         {'set': 'rooftop_storm', 'time': 'day'},
         [
             {'type': 'prop', 'kind': 'rain_tarp', 'x': 1030, 'y': 845, 's': 0.96},
