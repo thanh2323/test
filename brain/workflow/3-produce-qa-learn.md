@@ -21,8 +21,9 @@ node scripts/render.mjs videos/<slug>/scene.json videos/<slug>/draft.mp4 --audio
 # 3. Render bản chính thức 30fps
 node scripts/render.mjs videos/<slug>/scene.json videos/<slug>/final.mp4 --audio videos/<slug>/mix.wav --srt videos/<slug>/subs.srt
 
-# 4. Tạo thumbnail thương hiệu
-python3 scripts/brand_kit.py thumb videos/<slug>/ --title "<TIÊU ĐỀ THUMB>"
+# 4. Tạo thumbnail thương hiệu (16:9 Long-form hoặc 9:16 Shorts)
+python3 scripts/brand_kit.py thumb videos/<slug>/ --ep 01 --line1 "<DÒNG 1>" --line2 "<DÒNG 2>" --sub "<CHỈ SỐ HUD>"
+python3 scripts/brand_kit.py thumb-short videos/<slug>/ --ep 01 --line1 "<DÒNG 1>" --line2 "<DÒNG 2>" --sub "<CHỌN A HAY B?>"
 ```
 
 ## Bước 3 — QA Tự động, Đóng dấu & Tự học (Mốc duyệt #4)

@@ -68,15 +68,17 @@ def build_16x9_catalog_scene() -> tuple[dict, list[dict]]:
     shots = []
     meta = []
 
-    def add_shot(section: str, title: str, subtitle: str, bg: dict, els: list, theme: str = 'night', grain: float = 0.032, vig: float = 0.36):
+    def add_shot(section: str, title: str, subtitle: str, bg: dict, els: list, grain: float = 0.032, vig: float = 0.36):
         idx = len(shots)
         shots.append({
             'start': idx,
             'end': idx + 1,
             'bg': bg,
             'cam': 'still',
-            'grain': grain,
-            'vig': vig,
+            'postfx': {
+                'grain': grain,
+                'vig': vig,
+            },
             'els': els,
         })
         meta.append({
@@ -104,7 +106,6 @@ def build_16x9_catalog_scene() -> tuple[dict, list[dict]]:
         [
             {'type': 'hero_aovang', 'x': 920, 'y': 955, 's': 1.98, 'facing': 1, 'pose': 'walk_move', 'expr': 'determined', 'hold': 'radio', 'actionAt': 0.1},
         ],
-        theme='night',
     )
     add_shot(
         'poses',
@@ -141,7 +142,6 @@ def build_16x9_catalog_scene() -> tuple[dict, list[dict]]:
         [
             {'type': 'hero_aovang', 'x': 860, 'y': 930, 's': 2.25, 'facing': 1, 'pose': 'wide_silhouette', 'expr': 'relieved', 'hold': 'flashlight', 'beam': True, 'beamLen': 620, 'beamAlpha': 0.24, 'rimColor': '#FFE099'},
         ],
-        theme='day',
         grain=0.022,
         vig=0.22,
     )
@@ -188,7 +188,6 @@ def build_16x9_catalog_scene() -> tuple[dict, list[dict]]:
             {'type': 'prop', 'kind': 'water_jugs', 'x': 1210, 'y': 865, 's': 0.95},
             {'type': 'hero_aovang', 'x': 660, 'y': 900, 's': 1.38, 'facing': 1, 'pose': 'stand_alert', 'expr': 'focused', 'hold': 'radio', 'rimColor': '#FFE099'},
         ],
-        theme='day',
         grain=0.022,
         vig=0.22,
     )
@@ -210,7 +209,6 @@ def build_16x9_catalog_scene() -> tuple[dict, list[dict]]:
         [
             {'type': 'hero_aovang', 'x': 640, 'y': 915, 's': 1.35, 'facing': 1, 'pose': 'walk_move', 'expr': 'determined', 'hold': 'water', 'rimColor': '#FFE099'},
         ],
-        theme='day',
         grain=0.024,
         vig=0.22,
     )
@@ -307,7 +305,6 @@ def build_16x9_catalog_scene() -> tuple[dict, list[dict]]:
             },
             {'type': 'cinema_bars', 'h': 42},
         ],
-        theme='day',
         grain=0.024,
         vig=0.22,
     )
@@ -344,8 +341,10 @@ def build_9x16_catalog_scene() -> tuple[dict, list[dict]]:
                 'end': 2,
                 'bg': {'set': 'corridor_blackout', 'time': 'night', 'rain': True},
                 'cam': 'still',
-                'grain': 0.032,
-                'vig': 0.36,
+                'postfx': {
+                    'grain': 0.032,
+                    'vig': 0.36,
+                },
                 'els': [
                     {'type': 'hero_aovang', 'x': 330, 'y': 1230, 's': 1.48, 'facing': 1, 'pose': 'stand_alert', 'expr': 'sweat', 'hold': 'flashlight', 'beam': True, 'beamLen': 560, 'beamAlpha': 0.42},
                     {
@@ -380,8 +379,10 @@ def build_9x16_catalog_scene() -> tuple[dict, list[dict]]:
                 'end': 4,
                 'bg': {'set': 'rooftop_storm', 'time': 'day'},
                 'cam': 'still',
-                'grain': 0.024,
-                'vig': 0.22,
+                'postfx': {
+                    'grain': 0.024,
+                    'vig': 0.22,
+                },
                 'els': [
                     {'type': 'prop', 'kind': 'rain_tarp', 'x': 670, 'y': 1140, 's': 0.84},
                     {'type': 'prop', 'kind': 'water_jugs', 'x': 820, 'y': 1160, 's': 0.80},

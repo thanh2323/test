@@ -8,7 +8,7 @@ Mọi thành phần dùng cho video xuất bản trên kênh **Anh Áo Vàng Sin
 - **Giọng đọc AI tiếng Việt thương mại:** **VieNeu-TTS v3 Turbo** (giấy phép **Apache-2.0**, chạy cục bộ CPU/ONNX, được phép dùng thương mại), mặc định giọng **`Adam`** (Nam · Miền Nam).
   - *Lưu ý nghiêm ngặt:* **KHÔNG dùng Microsoft Edge TTS (`edge-tts`) cho video đăng kiếm tiền** (chỉ dùng nghe nháp nội bộ nếu cần).
 - **Hiệu ứng âm thanh (`assets/sfx/kenney/`):** Bộ âm thanh **Kenney** (giấy phép **CC0** — phạm vi công cộng, dùng thương mại không cần ghi công) kết hợp hiệu ứng âm thanh tổng hợp bằng code (`scripts/sound.py`).
-- **Nhạc nền (`assets/music/`):** Nhạc tổng hợp procedural 3 trạng thái (`calm`, `tension`, `alert`) bằng code trong `scripts/sound.py` (100% nguyên bản) hoặc nhạc từ **YouTube Audio Library** (ưu tiên mục không cần ghi công; nếu cần ghi công phải ghi rõ vào mô tả video).
+- **Nhạc nền (`assets/music/`):** Nhạc tổng hợp procedural 3 trạng thái (`prep`, `tension`, `alert`) bằng code trong `scripts/sound.py` (100% nguyên bản) hoặc nhạc từ **YouTube Audio Library** (ưu tiên mục không cần ghi công; nếu cần ghi công phải ghi rõ vào mô tả video).
 - **Công cụ hệ thống:** Playwright (Apache-2.0), FFmpeg (LGPL/GPL), faster-whisper (MIT).
 
 ## 2. Quy tắc lưu vết cho từng video

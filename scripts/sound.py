@@ -396,12 +396,15 @@ def synth_mood_alert(n_samples: int) -> np.ndarray:
     left = np.zeros(n_samples, dtype=np.float64)
     right = np.zeros(n_samples, dtype=np.float64)
 
-    # Tense drone + slow riser shimmer
+    # Tense drone + slow riser shimmer (smooth ~0.2s fade-down tail to avoid 6.0s cycle reset click)
     dur_s = max(0.5, n_samples / SR)
-    riser_prog = np.clip((t % 6.0) / 6.0, 0.0, 1.0)
+    cycle_t = t % 6.0
+    riser_prog = np.clip(cycle_t / 6.0, 0.0, 1.0)
     riser_freq = 220.0 + 180.0 * riser_prog
     riser_phase = np.cumsum(2.0 * math.pi * riser_freq / SR)
-    riser = np.sin(riser_phase) * (0.04 + 0.06 * riser_prog)
+    tail_env = np.clip((6.0 - cycle_t) / 0.2, 0.0, 1.0)
+    head_env = np.clip(cycle_t / 0.05, 0.0, 1.0)
+    riser = np.sin(riser_phase) * (0.04 + 0.06 * riser_prog) * tail_env * head_env
 
     drone_l = 0.22 * np.sin(2.0 * math.pi * 65.41 * t) + 0.12 * np.sin(2.0 * math.pi * 92.50 * t) + riser
     drone_r = 0.22 * np.sin(2.0 * math.pi * 65.70 * t + 0.3) + 0.12 * np.sin(2.0 * math.pi * 92.20 * t) + riser * 0.9

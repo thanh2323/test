@@ -54,6 +54,26 @@ async function runTests() {
       `checkScene must accept hero_aovang and all 8 prop kinds with 0 errors, got: ${JSON.stringify(report.errors)}`
     );
 
+    // Ensure engineInfo block('PROP') does not leak F's font keys (e.g. 'ui', 'DISPLAY')
+    const invalidPropScene = {
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      shots: [
+        {
+          start: 0,
+          end: 2.0,
+          bg: { set: 'corridor_blackout', time: 'night' },
+          els: [{ type: 'prop', kind: 'ui', x: 600, y: 800, s: 1 }],
+        },
+      ],
+    };
+    const invalidPropReport = checkScene(invalidPropScene, path.join(ROOT, 'tests/dummy-invalid-prop.json'));
+    assert.ok(
+      invalidPropReport.errors.some(err => err.includes('kind "ui"')),
+      `checkScene must reject invalid prop.kind "ui", got errors: ${JSON.stringify(invalidPropReport.errors)}`
+    );
+
     const engineFiles = [
       'engine/elements/hero_aovang.js',
       'engine/look/world/survival_sets.js',

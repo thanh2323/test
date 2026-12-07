@@ -22,7 +22,7 @@ Tự sinh bằng `python3 scripts/brain_index.py`, đừng sửa tay.
 |---|---|---|
 | `brain/workflow/1-ideas-script.md` | bắt đầu tập mới từ chọn ý tưởng, rà rào chắn YPP cho tới hoàn thiện `kich-ban.md`, `script.txt` và `say.txt`. | 1.7 |
 | `brain/workflow/2-voice-storyboard.md` | tạo giọng đọc `Adam`, xuất phụ đề, chỉ đạo hình ảnh `direction.md`, lập `storyboard.md` và xuất ảnh tĩnh `--stills`. | 2.1 |
-| `brain/workflow/3-produce-qa-learn.md` | build `scene.json`, kiểm định `validate.mjs`, trộn âm `sound.py`, render `final.mp4`, chấm `qa.py`, đóng dấu `evidence.py` và rút bài học. | 2.0 |
+| `brain/workflow/3-produce-qa-learn.md` | build `scene.json`, kiểm định `validate.mjs`, trộn âm `sound.py`, render `final.mp4`, chấm `qa.py`, đóng dấu `evidence.py` và rút bài học. | 2.2 |
 
 ## Kiến thức nền
 

@@ -36,7 +36,7 @@ VALID_SETS = (
 
 BRAND_PROPS_JS = r"""// Overlay thương hiệu tạm thời dùng riêng cho scripts/brand_kit.py
 import {
-  W, H, K, PORTRAIT, c, TAU, clamp, E, O, F, rrect, rgba,
+  W, H, K, PORTRAIT, c, TAU, clamp, E, O, F, rrect,
 } from '/engine/core/ctx.js';
 import { drawRain } from '/engine/look/atmosphere.js';
 
@@ -457,8 +457,10 @@ def build_avatar_scene() -> dict:
                 'end': 2,
                 'bg': {'set': 'corridor_blackout', 'time': 'night'},
                 'cam': 'still',
-                'grain': 0.028,
-                'vig': 0.24,
+                'postfx': {
+                    'grain': 0.028,
+                    'vig': 0.24,
+                },
                 'els': [
                     {'type': 'brand_avatar_bg'},
                     {
@@ -559,8 +561,10 @@ def build_thumb_16x9_scene(
                     'rain': 'heavy' if world_time != 'day' else False,
                 },
                 'cam': 'still',
-                'grain': 0.032,
-                'vig': 0.38 if world_time != 'day' else 0.22,
+                'postfx': {
+                    'grain': 0.032,
+                    'vig': 0.38 if world_time != 'day' else 0.22,
+                },
                 'els': els,
             }
         ],
@@ -632,8 +636,10 @@ def build_thumb_9x16_scene(
                     'rain': 'heavy' if world_time != 'day' else False,
                 },
                 'cam': 'still',
-                'grain': 0.032,
-                'vig': 0.36 if world_time != 'day' else 0.22,
+                'postfx': {
+                    'grain': 0.032,
+                    'vig': 0.36 if world_time != 'day' else 0.22,
+                },
                 'els': els,
             }
         ],
@@ -661,7 +667,10 @@ def resolve_thumb_out(target_dir: str, out_arg: str | None, default_name: str) -
 
 
 def cmd_thumb(args, short_mode: bool = False) -> int:
-    default_name = f"thumb-9x16-ep{args.ep}.jpg" if short_mode else f"thumb-16x9-ep{args.ep}.jpg"
+    ep_slug = str(args.ep or '').strip()
+    if ep_slug.isdigit():
+        ep_slug = ep_slug.zfill(2)
+    default_name = f"thumb-9x16-ep{ep_slug}.jpg" if short_mode else f"thumb-16x9-ep{ep_slug}.jpg"
     out_path = resolve_thumb_out(args.dir, args.out, default_name)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 

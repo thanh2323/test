@@ -329,7 +329,9 @@ def extract_kich_ban_ypp_sections(text: str) -> tuple[str, str]:
             else:
                 meta_lines.append(line)
             continue
-        low = stripped.lower()
+        cleaned = re.sub(r'^[-*•\s*_]+', '', stripped)
+        cleaned = re.sub(r'^([^*_\n:]+)[*_]+:', r'\1:', cleaned)
+        low = cleaned.lower()
         if stripped.startswith('#') or any(low.startswith(p) for p in meta_prefixes):
             meta_lines.append(line)
         elif stripped:
@@ -402,12 +404,17 @@ def scan_ypp_guardrails(video_dir: str) -> list[dict]:
 def check_lighting_limits(scene: dict) -> list[str]:
     issues = []
     for idx, sh in enumerate(scene.get('shots') or []):
-        grain = sh.get('grain')
-        vig = sh.get('vig')
-        if isinstance(grain, (int, float)) and grain > 0.05 + 1e-9:
-            issues.append(f'shot {idx + 1}: grain={grain} vượt trần 0.05')
-        if isinstance(vig, (int, float)) and vig > 0.55 + 1e-9:
-            issues.append(f'shot {idx + 1}: vig={vig} vượt trần cấm 0.55')
+        if not isinstance(sh, dict):
+            continue
+        for prefix, obj in (('', sh), ('atmo.', sh.get('atmo')), ('postfx.', sh.get('postfx'))):
+            if not isinstance(obj, dict):
+                continue
+            grain = obj.get('grain')
+            vig = obj.get('vig')
+            if isinstance(grain, (int, float)) and grain > 0.05 + 1e-9:
+                issues.append(f'shot {idx + 1}: {prefix}grain={grain} vượt trần 0.05')
+            if isinstance(vig, (int, float)) and vig > 0.55 + 1e-9:
+                issues.append(f'shot {idx + 1}: {prefix}vig={vig} vượt trần cấm 0.55')
     return issues
 
 

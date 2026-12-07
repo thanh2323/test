@@ -2,14 +2,14 @@
 
 # Lộ trình Phát triển Hệ thống & Kênh
 
-## Đợt 1A — Dựng Nền tảng & Bộ máy Sinh tồn (Đang thực hiện)
+## Đợt 1A — Dựng Nền tảng & Bộ máy Sinh tồn (Đã hoàn thành)
 - [x] Khởi tạo kho cô lập, font OFL, SFX CC0 Kenney, `rights/LICENSES.md`, lõi scripts TTS/Whisper/render/evidence.
 - [x] Thiết lập bộ não 4 tầng (`AGENTS.md`, `brand/kenh.md`, `brain/**`, `brain_index.py`).
-- [ ] Xây Engine mỹ thuật Hybrid 1+3 (`engine/core/`, `atmosphere.js`, `survival_sets.js`, `hero_aovang.js`, `survival_hud.js`).
-- [ ] Xây `scripts/sound.py`, `scripts/qa.py`, `scripts/brand_kit.py`.
-- [ ] Xuất `brand/avatar-chinh.png` (800×800), mẫu thumbnail 16:9 & 9:16, và `brand/visual-lab/survival-catalog.jpg`.
+- [x] Xây Engine mỹ thuật Hybrid 1+3 (`engine/core/`, `atmosphere.js`, `survival_sets.js`, `hero_aovang.js`, `survival_hud.js`).
+- [x] Xây `scripts/sound.py`, `scripts/qa.py`, `scripts/brand_kit.py`.
+- [x] Xuất `brand/avatar-chinh.png` (800×800), mẫu thumbnail 16:9 & 9:16, và `brand/visual-lab/survival-catalog.jpg`.
 
-## Đợt 1B — Tập Pilot Kiểm chứng (Shorts 9:16)
+## Đợt 1B — Tập Pilot Kiểm chứng (Shorts 9:16 · Tiếp theo)
 - [ ] Sản xuất `videos/short-tang-14-mat-dien` (*"Ngày 03 · Mất điện toàn chung cư tầng 14"*, 50–65s) qua đủ 4 mốc duyệt.
 - [ ] Kiểm định đạt `0 LỖI` từ `validate.mjs` và `qa.py`, tổng âm `-14 LUFS`, đóng dấu `evidence.py`.
 - [ ] Ghi nhận góp ý Pilot vào `brain/feedback/` và tinh chỉnh tham số mặc định nếu cần.

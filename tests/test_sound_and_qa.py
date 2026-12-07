@@ -440,6 +440,98 @@ class TestSoundAndQA(unittest.TestCase):
             self.assertIn('máu me', found_terms)
             self.assertIn('tự tử', found_terms)
 
+    def test_qa_flags_postfx_lighting_and_bulleted_markdown_ypp_metadata(self):
+        sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+        try:
+            import qa as qa_mod
+        finally:
+            sys.path.pop(0)
+
+        # 1. check_lighting_limits must flag grain/vig inside postfx (and atmo)
+        postfx_issues = qa_mod.check_lighting_limits({
+            'shots': [
+                {'start': 0.0, 'end': 3.0, 'postfx': {'grain': 0.09, 'vig': 0.85}},
+                {'start': 3.0, 'end': 6.0, 'atmo': {'grain': 0.07, 'vig': 0.70}},
+            ]
+        })
+        self.assertTrue(
+            any('grain=0.09' in msg for msg in postfx_issues),
+            f'Expected postfx grain violation, got: {postfx_issues}',
+        )
+        self.assertTrue(
+            any('vig=0.85' in msg for msg in postfx_issues),
+            f'Expected postfx vig violation, got: {postfx_issues}',
+        )
+        self.assertTrue(
+            any('grain=0.07' in msg for msg in postfx_issues),
+            f'Expected atmo grain violation, got: {postfx_issues}',
+        )
+        self.assertTrue(
+            any('vig=0.7' in msg for msg in postfx_issues),
+            f'Expected atmo vig violation, got: {postfx_issues}',
+        )
+
+        # 2. YPP scanner must catch late bulleted/bolded Markdown metadata in kich-ban.md
+        with tempfile.TemporaryDirectory() as td:
+            # Pad > 130 clean words before the late bulleted metadata line so it is NOT in first_30s
+            clean_body = ' '.join(['hành', 'lang', 'tối', 'đèn', 'pin', 'nước', 'sạch'] * 22)
+            with open(os.path.join(td, 'kich-ban.md'), 'w', encoding='utf-8') as f:
+                f.write(
+                    '# Tiêu đề: Đêm mất điện tầng 14\n\n'
+                    f'{clean_body}\n\n'
+                    '- **Tags:** sống hay chết\n'
+                )
+            hits = qa_mod.scan_ypp_guardrails(td)
+            meta_hits = [h for h in hits if 'metadata' in h['source']]
+            self.assertTrue(
+                any(h['term'] == 'chết' for h in meta_hits),
+                f'Expected bulleted/bolded late metadata YPP hit for "chết", got: {hits}',
+            )
+
+            # Also verify full qa.py CLI marks it as YPP LỖI
+            os.makedirs(os.path.join(td, 'thumbs'), exist_ok=True)
+            with open(os.path.join(td, 'thumbs', 'thumb.png'), 'wb') as f:
+                f.write(b'\x89PNG\r\n\x1a\n')
+            for name, content in {
+                'subs.srt': '1\n00:00:00,000 --> 00:00:02,000\nThử nghiệm.\n',
+                'direction.md': '# Chỉ đạo\n',
+                'storyboard.md': '# Storyboard\n',
+                'giay-phep.md': '# Giấy phép\n',
+            }.items():
+                with open(os.path.join(td, name), 'w', encoding='utf-8') as f:
+                    f.write(content)
+            with open(os.path.join(td, 'words.json'), 'w', encoding='utf-8') as f:
+                json.dump([[0.2, 0.8, 'Đêm'], [0.9, 1.5, 'mất'], [1.6, 2.2, 'điện']], f, ensure_ascii=False)
+            with open(os.path.join(td, 'scene.json'), 'w', encoding='utf-8') as f:
+                json.dump({
+                    'width': 1080, 'height': 1920,
+                    'shots': [{
+                        'start': 0.0, 'end': 3.0, 'cam': {'mode': 'breathe'},
+                        'bg': {'set': 'corridor_blackout'},
+                        'postfx': {'grain': 0.09, 'vig': 0.85},
+                        'els': [{'type': 'hero_aovang', 'x': 540, 'y': 1180, 's': 1.0}],
+                    }],
+                }, f, ensure_ascii=False)
+            with open(os.path.join(td, 'mix.json'), 'w', encoding='utf-8') as f:
+                json.dump({
+                    'integrated_lufs': -14.0, 'true_peak_db': -1.5,
+                    'bed_db': -20.0, 'amb_db': -29.0, 'sfx_count': 1, 'duration_s': 3.0,
+                }, f)
+            make_test_mp4(os.path.join(td, 'final.mp4'), width=1080, height=1920, fps=30, duration_s=3.0)
+
+            proc = subprocess.run(
+                [sys.executable, QA_PY, td, '--no-browser'],
+                cwd=ROOT, capture_output=True, text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0, 'qa.py must exit non-zero on postfx + bulleted YPP LỖI')
+            with open(os.path.join(td, 'qa.md'), encoding='utf-8') as f:
+                qa_md = f.read()
+            self.assertIn('LỖI', qa_md)
+            self.assertIn('YPP', qa_md)
+            self.assertIn('chết', qa_md.lower())
+            self.assertIn('0.09', qa_md)
+            self.assertIn('0.85', qa_md)
+
     def test_voice_carve_eq_zero_phase_attenuates_inband_without_edge_boost(self):
         import numpy as np
 

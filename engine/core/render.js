@@ -47,7 +47,7 @@ export function camTransform(sh, tl) {
     const zoom = (cfg.zoom ?? 1.02) + Math.sin(tl * freq * Math.PI * 2) * amp;
     const x = (cfg.x || 0) + Math.sin(tl * freq * 1.3 + 0.5) * (cfg.driftX ?? 6);
     const y = (cfg.y || 0) + Math.cos(tl * freq * 1.1) * (cfg.driftY ?? 4);
-    return { x, y, zoom: Math.max(1.005, zoom), rot: Math.sin(tl * freq * 0.9) * 0.0025 };
+    return { x, y, zoom: Math.max(1.015, zoom), rot: Math.sin(tl * freq * 0.9) * 0.0025 };
   }
 
   if (mode === 'push_stop') {

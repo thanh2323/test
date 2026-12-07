@@ -1,5 +1,5 @@
 // Bộ tự kiểm định hình ảnh trong trình duyệt: tràn khung, tương phản < 2.0, chồng chữ và vùng an toàn Shorts 9:16
-import { S, W, H, PORTRAIT, c, A } from './ctx.js';
+import { S, W, H, K, PORTRAIT, c, A } from './ctx.js';
 import { draw } from './render.js';
 
 const FONT_SAMPLE = 'Áo Vàng Sinh Tồn 0123456789';
@@ -129,7 +129,7 @@ export async function lint(t = 0) {
       const bgLum = sampleBgLuminance(box.x0, box.y0, box.x1, box.y1);
       // Kiểm tra xem chữ này có viền strokeText vừa vẽ trước đó không
       const matchStroke = stroked.find(
-        s => s.text === str && Math.abs(s.x0 - box.x0) < 6 && Math.abs(s.y0 - box.y0) < 6 && s.lineWidth >= 2
+        s => s.text === str && Math.abs(s.x0 - box.x0) < 6 && Math.abs(s.y0 - box.y0) < 6 && s.lineWidth >= Math.max(1, 2 * K)
       );
       boxes.push({
         text: str,

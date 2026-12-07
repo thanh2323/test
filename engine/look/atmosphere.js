@@ -29,6 +29,7 @@ function getGrainTile() {
 }
 
 export function drawFlashlightBeam(x0, y0, angle = 0, len = 720 * K, spread = 0.34, t = 0, alpha = 0.32, color = null) {
+  if (len <= 0) return;
   const col = color || T.beam || '#FFE88A';
   const flicker = 0.96 + 0.04 * Math.sin(t * 17.3) * Math.cos(t * 7.1 + 0.8);
   const a = clamp(alpha * flicker, 0, 0.85);
@@ -41,7 +42,7 @@ export function drawFlashlightBeam(x0, y0, angle = 0, len = 720 * K, spread = 0.
 
   // Lớp 1: Quầng tán xạ mềm rộng
   const outerHalf = half * 1.38;
-  const gOuter = c.createRadialGradient(0, 0, 8 * K, 0, 0, len);
+  const gOuter = c.createRadialGradient(0, 0, Math.min(8 * K, len * 0.25), 0, 0, len);
   gOuter.addColorStop(0, rgba(col, a * 0.62));
   gOuter.addColorStop(0.32, rgba(col, a * 0.28));
   gOuter.addColorStop(0.75, rgba(col, a * 0.08));
@@ -54,7 +55,7 @@ export function drawFlashlightBeam(x0, y0, angle = 0, len = 720 * K, spread = 0.
   c.fill();
 
   // Lớp 2: Lõi tia sáng tập trung
-  const gCore = c.createRadialGradient(0, 0, 4 * K, 0, 0, len * 0.92);
+  const gCore = c.createRadialGradient(0, 0, Math.min(4 * K, len * 0.25), 0, 0, len * 0.92);
   gCore.addColorStop(0, rgba('#FFFDF2', a * 0.88));
   gCore.addColorStop(0.22, rgba(col, a * 0.52));
   gCore.addColorStop(0.65, rgba(col, a * 0.16));

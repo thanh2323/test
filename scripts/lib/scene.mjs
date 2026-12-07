@@ -102,11 +102,15 @@ function engineInfo(sceneDir) {
   let m;
   while ((m = re.exec(src))) types[m[2]] = { world: m[1] === 'E', needX: /\be\.x \*/.test(m[3]), needY: /\be\.y \*/.test(m[3]) };
   const block = name => {
-    for (const pat of [`const ${name} = {`, `export const ${name} = {`]) {
-      const i = src.indexOf(pat);
-      if (i >= 0) return src.slice(i, src.indexOf('\n};', i));
+    const out = [];
+    const blkRe = new RegExp(`(?:^|\\n)(?:export\\s+)?const\\s+${name}\\s*=\\s*\\{\\r?\\n`, 'g');
+    let hit;
+    while ((hit = blkRe.exec(src))) {
+      const start = hit.index + hit[0].length;
+      const end = src.indexOf('\n};', start);
+      if (end > start) out.push(src.slice(start, end));
     }
-    return '';
+    return out.join('\n');
   };
   const added = name => [...src.matchAll(new RegExp(`Object\\.assign\\(${name}, \\{([\\s\\S]*?)\\n\\}\\);`, 'g'))].map(x => x[1]).join('\n');
   const keys = b => [...b.matchAll(/^\s*(\w+)\s*:/gm)].map(x => x[1]);
