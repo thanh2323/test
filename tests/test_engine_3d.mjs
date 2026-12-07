@@ -280,10 +280,305 @@ export async function testPbrAndFx(browser) {
   }
 }
 
+export async function testHero3DAndProps3D(browser) {
+  assertNoMathRandom('engine/3d/props_3d.js');
+  assertNoMathRandom('engine/3d/hero_aovang_3d.js');
+
+  const scene = {
+    width: 1280,
+    height: 720,
+    fps: 30,
+    theme: 'day',
+    shots: [{ start: 0, end: 1.0, bg: { time: 'day' }, cam: 'still', els: [] }],
+  };
+
+  const page = await openEngine(browser, scene);
+  try {
+    const res = await page.evaluate(async () => {
+      const THREE = await import('three');
+      const pbr = await import('/engine/3d/pbr_textures.js');
+      const propsMod = await import('/engine/3d/props_3d.js');
+      const heroMod = await import('/engine/3d/hero_aovang_3d.js');
+
+      const expectedProps = [
+        'inox_tank_3d',
+        'rain_tarp_3d',
+        'water_jugs_3d',
+        'ac_unit_3d',
+        'fire_cabinet_3d',
+        'apartment_door_vn',
+        'car_3d',
+        'street_pole_vn',
+        'campfire_3d',
+        'tent_3d',
+        'danger_shadow_3d',
+        'survival_crate_3d',
+      ];
+
+      const propStats = {};
+      for (const name of expectedProps) {
+        const fn = window.ENGINE?.PROP_3D?.[name];
+        if (typeof fn !== 'function') {
+          propStats[name] = { exists: false, meshCount: 0, isGroup: false };
+          continue;
+        }
+        const built = fn({ seed: 42 });
+        let meshCount = 0;
+        if (built?.group instanceof THREE.Group) {
+          built.group.traverse(obj => {
+            if (obj.isMesh) meshCount++;
+          });
+        }
+        propStats[name] = {
+          exists: true,
+          isGroup: built?.group instanceof THREE.Group,
+          meshCount,
+          hasUpdate: typeof built?.update === 'function',
+        };
+      }
+
+      // Verify campfire deterministic update
+      const campfireA = propsMod.createCampfire3D({ seed: 77 });
+      campfireA.update(0.0);
+      const flamePos0 = campfireA.group.children.map(ch => `${ch.position.y.toFixed(4)}:${ch.scale.y.toFixed(4)}`).join(',');
+      campfireA.update(0.65);
+      const flamePos1 = campfireA.group.children.map(ch => `${ch.position.y.toFixed(4)}:${ch.scale.y.toFixed(4)}`).join(',');
+      campfireA.update(0.0);
+      campfireA.update(0.65);
+      const flamePos1Repeat = campfireA.group.children.map(ch => `${ch.position.y.toFixed(4)}:${ch.scale.y.toFixed(4)}`).join(',');
+
+      // Verify all 6 poses, 6 expressions, 6 holds
+      const poses = ['stand_alert', 'walk_move', 'crouch_hide', 'act_use', 'lookout_radio', 'closeup_face'];
+      const exprs = ['focused', 'tense', 'sweat', 'shock', 'relieved', 'determined'];
+      const holds = ['flashlight', 'radio', 'water', 'tool', 'map', 'none'];
+
+      const comboErrors = [];
+      for (const pose of poses) {
+        const h = heroMod.createHero3D({ pose, expr: 'focused', hold: 'flashlight' });
+        h.update(0.3);
+        if (!(h.group instanceof THREE.Group)) comboErrors.push(`pose:${pose}`);
+        if (!h.flashlightOrigin || !h.spotLight) comboErrors.push(`pose-light:${pose}`);
+        h.dispose();
+      }
+      for (const expr of exprs) {
+        const h = heroMod.createHero3D({ pose: 'closeup_face', expr, hold: 'none' });
+        h.update(0.3);
+        if (!(h.group instanceof THREE.Group)) comboErrors.push(`expr:${expr}`);
+        h.dispose();
+      }
+      for (const hold of holds) {
+        const h = heroMod.createHero3D({ pose: 'stand_alert', expr: 'focused', hold });
+        h.update(0.3);
+        if (!(h.group instanceof THREE.Group)) comboErrors.push(`hold:${hold}`);
+        if (hold === 'flashlight' && (!h.flashlightOrigin || !h.spotLight)) comboErrors.push('hold-flashlight-missing');
+        if (hold !== 'flashlight' && h.spotLight !== null) comboErrors.push(`hold-unexpected-spot:${hold}`);
+        h.dispose();
+      }
+
+      // Deterministic walk_move & stand_alert limb transform delta
+      function snapshotLimbs(hero) {
+        const vals = [];
+        hero.group.traverse(o => {
+          if (o.isMesh || o.isGroup) {
+            vals.push(
+              Number(o.position.x.toFixed(4)),
+              Number(o.position.y.toFixed(4)),
+              Number(o.position.z.toFixed(4)),
+              Number(o.rotation.x.toFixed(4)),
+              Number(o.rotation.y.toFixed(4)),
+              Number(o.rotation.z.toFixed(4))
+            );
+          }
+        });
+        return JSON.stringify(vals);
+      }
+
+      const walkHero = heroMod.createHero3D({ pose: 'walk_move', expr: 'focused', hold: 'none' });
+      walkHero.update(0.0);
+      const walk0 = snapshotLimbs(walkHero);
+      walkHero.update(0.9);
+      const walk09A = snapshotLimbs(walkHero);
+      walkHero.update(0.0);
+      walkHero.update(0.9);
+      const walk09B = snapshotLimbs(walkHero);
+      walkHero.dispose();
+
+      const standHero = heroMod.createHero3D({ pose: 'stand_alert', expr: 'focused', hold: 'flashlight' });
+      standHero.update(0.0);
+      const stand0 = snapshotLimbs(standHero);
+      standHero.update(0.9);
+      const stand09 = snapshotLimbs(standHero);
+      standHero.dispose();
+
+      // Review Focus #2: face redraw cache, blink transition, and dispose()
+      const sharedFabric = pbr.createFabricBumpMap(5, 5);
+      let sharedDisposed = false;
+      sharedFabric.addEventListener('dispose', () => { sharedDisposed = true; });
+
+      const faceHero = heroMod.createHero3D({
+        pose: 'closeup_face',
+        expr: 'focused',
+        hold: 'none',
+        blinkAt: [0.80],
+      });
+      let faceDisposed = false;
+      if (faceHero.faceTexture) {
+        faceHero.faceTexture.addEventListener('dispose', () => { faceDisposed = true; });
+      }
+      faceHero.update(0.2);
+      const redrawStart = faceHero.getFaceRedrawCount();
+      for (let i = 0; i < 8; i++) faceHero.update(0.2);
+      const redrawAfterRepeat = faceHero.getFaceRedrawCount();
+      faceHero.update(0.84); // inside blinkAt [0.80..0.96]
+      const redrawDuringBlink = faceHero.getFaceRedrawCount();
+      faceHero.update(0.86); // still inside same blink window -> no extra redraw
+      const redrawSameBlink = faceHero.getFaceRedrawCount();
+      faceHero.update(1.10); // back to open eyes
+      const redrawAfterBlink = faceHero.getFaceRedrawCount();
+      faceHero.dispose();
+
+      // Render neutral 3D stage: front 3/4 (focused vs shock) and back 3/4 (backpack + bedroll)
+      const canvas = document.createElement('canvas');
+      canvas.width = 960;
+      canvas.height = 540;
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+      renderer.setSize(960, 540, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+
+      const stage = new THREE.Scene();
+      stage.background = new THREE.Color('#2d3e4f');
+      const amb = new THREE.AmbientLight('#eef4fa', 1.10);
+      const key = new THREE.DirectionalLight('#fff8eb', 1.85);
+      key.position.set(2.5, 4.0, 3.5);
+      const fill = new THREE.DirectionalLight('#edf3f8', 1.25);
+      fill.position.set(-2.5, 2.5, -3.5);
+      stage.add(amb, key, fill);
+
+      const cam = new THREE.PerspectiveCamera(38, 960 / 540, 0.1, 40);
+
+      function renderAndAnalyze(heroOpts, camPos, lookAt) {
+        const h = heroMod.createHero3D(heroOpts);
+        h.update(0.2);
+        stage.add(h.group);
+        cam.position.set(...camPos);
+        cam.lookAt(...lookAt);
+        renderer.render(stage, cam);
+
+        const gl = renderer.getContext();
+        const px = new Uint8Array(960 * 540 * 4);
+        gl.readPixels(0, 0, 960, 540, gl.RGBA, gl.UNSIGNED_BYTE, px);
+
+        let yellowCount = 0;
+        let oliveCount = 0;
+        let terraCount = 0;
+        const sample = [];
+
+        for (let i = 0; i < px.length; i += 4) {
+          const r = px[i];
+          const g = px[i + 1];
+          const b = px[i + 2];
+          if (i % 1920 === 0) sample.push(r, g, b);
+          // Yellow parka (#E5A319 under lighting/ACES)
+          if (r > 130 && g > 85 && g < r * 0.95 && b < 85 && (r - b) > 75) yellowCount++;
+          // Olive backpack (#2D4034 under lighting/ACES)
+          if (g > r + 4 && g >= b && r >= 12 && r <= 115 && g >= 20 && g <= 135 && b <= 110) oliveCount++;
+          // Terracotta bedroll (#C8502C under lighting/ACES)
+          if (r > 105 && r > g * 1.45 && g >= b * 0.9 && b < 95 && (r - b) > 65) terraCount++;
+        }
+
+        stage.remove(h.group);
+        h.dispose();
+        return { yellowCount, oliveCount, terraCount, sample };
+      }
+
+      const frontFocused = renderAndAnalyze(
+        { pose: 'stand_alert', expr: 'focused', hold: 'flashlight', beam: false },
+        [0.95, 1.38, 2.25],
+        [0, 1.05, 0]
+      );
+      const frontShock = renderAndAnalyze(
+        { pose: 'closeup_face', expr: 'shock', hold: 'none' },
+        [0.32, 1.54, 0.72],
+        [0, 1.52, 0]
+      );
+      const closeupFocused = renderAndAnalyze(
+        { pose: 'closeup_face', expr: 'focused', hold: 'none' },
+        [0.32, 1.54, 0.72],
+        [0, 1.52, 0]
+      );
+      const back34 = renderAndAnalyze(
+        { pose: 'stand_alert', expr: 'focused', hold: 'none' },
+        [-0.95, 1.35, -2.05],
+        [0, 1.08, 0]
+      );
+
+      renderer.dispose();
+
+      return {
+        propStats,
+        campfireChanged: flamePos0 !== flamePos1,
+        campfireDet: flamePos1 === flamePos1Repeat,
+        comboErrors,
+        walkChanged: walk0 !== walk09A,
+        walkDet: walk09A === walk09B,
+        standChanged: stand0 !== stand09,
+        redrawStart,
+        redrawAfterRepeat,
+        redrawDuringBlink,
+        redrawSameBlink,
+        redrawAfterBlink,
+        faceDisposed,
+        sharedDisposed,
+        frontYellow: frontFocused.yellowCount,
+        backYellow: back34.yellowCount,
+        backOlive: back34.oliveCount,
+        backTerra: back34.terraCount,
+        exprDiff: JSON.stringify(closeupFocused.sample) !== JSON.stringify(frontShock.sample),
+      };
+    });
+
+    for (const [name, st] of Object.entries(res.propStats)) {
+      assert.strictEqual(st.exists, true, `PROP_3D.${name} must exist`);
+      assert.strictEqual(st.isGroup, true, `PROP_3D.${name} must return { group: THREE.Group }`);
+      assert.ok(st.meshCount >= 4, `PROP_3D.${name} must have >= 4 meshes (got ${st.meshCount})`);
+    }
+    assert.strictEqual(res.propStats.campfire_3d.hasUpdate, true, 'PROP_3D.campfire_3d must expose update(tl)');
+    assert.strictEqual(res.campfireChanged, true, 'Campfire update(tl) must animate flame/light');
+    assert.strictEqual(res.campfireDet, true, 'Campfire update(tl) must be deterministic');
+
+    assert.deepStrictEqual(res.comboErrors, [], `All 6 poses, 6 exprs, 6 holds must build cleanly: ${res.comboErrors.join(', ')}`);
+    assert.strictEqual(res.walkChanged, true, 'walk_move must animate limb transforms between t=0 and t=0.9');
+    assert.strictEqual(res.walkDet, true, 'walk_move update(tl) must be deterministic');
+    assert.strictEqual(res.standChanged, true, 'stand_alert must animate micro-breathing/scan between t=0 and t=0.9');
+
+    assert.strictEqual(res.redrawStart, 1, 'Initial hero face draw count must be 1');
+    assert.strictEqual(res.redrawAfterRepeat, 1, 'Repeating update(0.2) with same (expr, blink) must NOT redraw face texture');
+    assert.strictEqual(res.redrawDuringBlink, 2, 'Entering blink window must redraw face texture once');
+    assert.strictEqual(res.redrawSameBlink, 2, 'Staying inside same blink window must NOT redraw face texture');
+    assert.strictEqual(res.redrawAfterBlink, 3, 'Exiting blink window must redraw face texture once');
+    assert.strictEqual(res.faceDisposed, true, 'hero.dispose() must dispose dynamic face CanvasTexture');
+    assert.strictEqual(res.sharedDisposed, false, 'hero.dispose() must NOT dispose shared PBR textures');
+
+    assert.ok(res.frontYellow > 2500, `Front 3/4 render must show unmistakable yellow parka (#E5A319), got ${res.frontYellow} px`);
+    assert.ok(res.backYellow > 1500, `Back 3/4 render must show yellow parka (#E5A319), got ${res.backYellow} px`);
+    assert.ok(res.backOlive > 800, `Back 3/4 render must show olive backpack (#2D4034), got ${res.backOlive} px`);
+    assert.ok(res.backTerra > 600, `Back 3/4 render must show terracotta bedroll (#C8502C), got ${res.backTerra} px`);
+    assert.strictEqual(res.exprDiff, true, 'Closeup render of expr=focused vs expr=shock must differ distinctly');
+
+    page.checkError();
+    console.log('PASS §2: 12 VN 3D props (PROP_3D.*) & Expressive 3D Hero Anh Ao Vang (6 poses, 6 exprs, 6 holds, cached face)');
+  } finally {
+    await page.close();
+  }
+}
+
 async function runAll() {
   const browser = await launchBrowser(true);
   try {
     await testPbrAndFx(browser);
+    await testHero3DAndProps3D(browser);
     console.log('ALL 3D ENGINE TESTS PASSED');
   } finally {
     await browser.close();
