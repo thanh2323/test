@@ -1,18 +1,21 @@
 // Pipeline vẽ 5 lớp sinh tồn, 7 chế độ máy quay cảm xúc và 5 kiểu chuyển cảnh
 import {
   S, W, H, K, cv, c, clamp, lerp, seg, eo, eio, esin,
-  T, E, O, BG_SET, F, rrect, rgba, setWorldTime,
+  T, E, O, BG_SET, BG_LAYERS, F, rrect, rgba, setWorldTime,
 } from './ctx.js';
 import { EASE, stepTime, shakeOffset } from './anim.js';
 import {
   drawFlashlightBeam, drawDustCone, drawRain,
-  drawFloorSpill, drawMist, applyAtmospherePostFX,
+  drawFloorSpill, drawMist, drawGodRays, drawLightningFlash,
+  drawEmbers, applyAtmospherePostFX,
 } from '../look/atmosphere.js';
 
 let bufCanvas = null;
 let bufCtx = null;
 let curCanvas = null;
 let curCtx = null;
+let bgCanvas = null;
+let bgCtx = null;
 
 function ensureBuffers() {
   if (!bufCanvas) {
@@ -25,6 +28,23 @@ function ensureBuffers() {
     curCanvas.height = H;
     curCtx = curCanvas.getContext('2d');
   }
+  if (!bgCanvas) {
+    bgCanvas = document.createElement('canvas');
+    bgCanvas.width = W;
+    bgCanvas.height = H;
+    bgCtx = bgCanvas.getContext('2d');
+  }
+}
+
+function applyCam(ctx2d, cam, parallaxFactor = 1, zoomFactor = 1) {
+  const z = lerp(1, cam.zoom || 1, zoomFactor);
+  ctx2d.translate(W * 0.5, H * 0.5);
+  if (cam.rot) ctx2d.rotate(cam.rot);
+  if (z !== 1) ctx2d.scale(z, z);
+  ctx2d.translate(
+    -W * 0.5 - (cam.x || 0) * K * parallaxFactor,
+    -H * 0.5 - (cam.y || 0) * K * parallaxFactor
+  );
 }
 
 // Tính ma trận máy quay cảm xúc (still, breathe, push_stop, handheld_tense, shake, cuts, keys)
@@ -147,6 +167,17 @@ function drawShotAtmosphere(sh, t, tl, hasBgSet) {
     const scaledPoly = sp.poly.map(([px, py]) => [px * K, py * K]);
     drawFloorSpill(scaledPoly, sp.col || sp.color, sp.alpha ?? 0.26);
   }
+  if (atmo.godRays) {
+    const gr = atmo.godRays === true ? {} : atmo.godRays;
+    drawGodRays({
+      ...gr,
+      x0: gr.x0 != null ? gr.x0 * K : undefined,
+      y0: gr.y0 != null ? gr.y0 * K : undefined,
+      len: gr.len != null ? gr.len * K : undefined,
+      color: gr.col || gr.color,
+      t: gr.t ?? tl,
+    });
+  }
   if (atmo.beam) {
     const b = atmo.beam;
     drawFlashlightBeam(
@@ -192,6 +223,45 @@ function drawShotAtmosphere(sh, t, tl, hasBgSet) {
     const m = atmo.mist === true ? { y0: H * 0.68 / K, y1: H / K } : atmo.mist;
     drawMist((m.y0 ?? H * 0.68 / K) * K, (m.y1 ?? H / K) * K, m.col || m.color || null, m.alpha ?? 0.24, tl);
   }
+  if (atmo.embers) {
+    const em = atmo.embers === true ? {} : atmo.embers;
+    drawEmbers(
+      (em.x ?? 0) * K,
+      (em.y ?? 0) * K,
+      em.w != null ? em.w * K : W,
+      em.h != null ? em.h * K : H,
+      em.t ?? tl,
+      em
+    );
+  }
+  if (atmo.lightning) {
+    const lt = atmo.lightning === true ? {} : atmo.lightning;
+    const region = lt.region
+      ? {
+          x: (lt.region.x ?? 0) * K,
+          y: (lt.region.y ?? 0) * K,
+          w: lt.region.w != null ? lt.region.w * K : W,
+          h: lt.region.h != null ? lt.region.h * K : H,
+        }
+      : null;
+    drawLightningFlash(lt.t ?? tl, {
+      ...lt,
+      color: lt.col || lt.color,
+      region,
+    });
+  }
+}
+
+function resolveDofBlur(sh, els, tl) {
+  if (sh.dof === false) return 0;
+  if (sh.dof && typeof sh.dof.blur === 'number') return clamp(sh.dof.blur, 0, 14) * K;
+  const hasActiveCloseup = els.some(e => {
+    if (e.type !== 'hero_aovang' || e.pose !== 'closeup_face') return false;
+    const t0 = e.t0 ?? 0;
+    const dur = e.dur ?? Infinity;
+    return tl >= t0 && tl <= t0 + dur;
+  });
+  return hasActiveCloseup ? 3.5 * K : 0;
 }
 
 function renderShot(sh, t) {
@@ -200,33 +270,75 @@ function renderShot(sh, t) {
   const worldMode = bgCfg.time || sh.theme || S.theme || 'night';
   setWorldTime(worldMode);
 
+  const els = Array.isArray(sh.els) ? sh.els : [];
+  const cam = camTransform(sh, t - sh.start);
+  const layer = bgCfg.set && BG_LAYERS[bgCfg.set];
+  const bgFn = !layer && bgCfg.set && BG_SET[bgCfg.set];
+  const hasFg = Boolean(layer && typeof layer.fg === 'function' && (bgCfg.fg ?? layer.defaultFg ?? true));
+  const hasBgSet = Boolean(layer || bgFn);
+  const dofBlur = resolveDofBlur(sh, els, tl);
+
   c.save();
   c.setTransform(1, 0, 0, 1, 0, 0);
+  c.filter = 'none';
+  c.globalCompositeOperation = 'source-over';
+  c.globalAlpha = 1;
   c.clearRect(0, 0, W, H);
 
-  // Áp dụng máy quay cho 3 lớp thế giới (World Set -> Atmosphere -> World Elements E)
-  const cam = camTransform(sh, t - sh.start);
-  c.save();
-  c.translate(W * 0.5, H * 0.5);
-  if (cam.rot) c.rotate(cam.rot);
-  if (cam.zoom && cam.zoom !== 1) c.scale(cam.zoom, cam.zoom);
-  c.translate(-W * 0.5 - (cam.x || 0) * K, -H * 0.5 - (cam.y || 0) * K);
-
-  // Lớp 1: World Set (BG_SET hoặc fallback gradient chủ đề)
-  const bgFn = bgCfg.set && BG_SET[bgCfg.set];
-  if (bgFn) {
+  // Lớp 1: World Set 3 mặt phẳng (far 0.48 / mid 1.0) hoặc BG_SET / fallback gradient
+  if (layer) {
+    if (typeof layer.far === 'function') {
+      c.save();
+      applyCam(c, cam, 0.48, 0.72);
+      layer.far(bgCfg, t, tl, sh);
+      c.restore();
+    }
+    if (typeof layer.mid === 'function') {
+      c.save();
+      applyCam(c, cam, 1.0, 1.0);
+      layer.mid(bgCfg, t, tl, sh);
+      c.restore();
+    }
+    if (typeof layer.far !== 'function' && typeof layer.mid !== 'function') {
+      c.save();
+      applyCam(c, cam, 1.0, 1.0);
+      drawFallbackBackdrop();
+      c.restore();
+    }
+  } else if (bgFn) {
     c.save();
+    applyCam(c, cam, 1.0, 1.0);
     bgFn(bgCfg, t, tl, sh);
     c.restore();
   } else {
+    c.save();
+    applyCam(c, cam, 1.0, 1.0);
     drawFallbackBackdrop();
+    c.restore();
   }
 
-  // Lớp 2: Atmosphere / Light
-  drawShotAtmosphere(sh, t, tl, Boolean(bgFn));
+  // Lớp 2: Atmosphere / Light (không gian mid 1.0)
+  c.save();
+  applyCam(c, cam, 1.0, 1.0);
+  drawShotAtmosphere(sh, t, tl, hasBgSet);
+  c.restore();
 
-  // Lớp 3: World Elements (E.*)
-  const els = Array.isArray(sh.els) ? sh.els : [];
+  // Tùy chọn DOF cận cảnh: làm mờ hậu cảnh (far + mid + atmo) trên buffer riêng bgCanvas
+  if (dofBlur > 0.2) {
+    ensureBuffers();
+    bgCtx.clearRect(0, 0, W, H);
+    bgCtx.drawImage(cv, 0, 0);
+    c.clearRect(0, 0, W, H);
+    c.save();
+    c.filter = `blur(${dofBlur.toFixed(2)}px)`;
+    c.drawImage(bgCanvas, 0, 0);
+    c.restore();
+    c.filter = 'none';
+  }
+
+  // Lớp 3: World Elements (E.*) trong không gian máy quay 1.0
+  c.save();
+  applyCam(c, cam, 1.0, 1.0);
   for (const e of els) {
     const fn = E[e.type];
     if (!fn) continue;
@@ -239,8 +351,15 @@ function renderShot(sh, t) {
     fn(e, t, elT, sh);
     c.restore();
   }
+  c.restore();
 
-  c.restore(); // Kết thúc không gian máy quay
+  // Lớp 3b: Tiền cảnh (fg 1.32 / zoom 1.12)
+  if (hasFg) {
+    c.save();
+    applyCam(c, cam, 1.32, 1.12);
+    layer.fg(bgCfg, t, tl, sh);
+    c.restore();
+  }
 
   // Lớp 4: PostFX khí quyển dịu (không biến dạng bởi máy quay)
   applyAtmospherePostFX({ t, ...(sh.atmo || {}), ...(sh.postfx || {}) });
@@ -260,6 +379,8 @@ function renderShot(sh, t) {
   }
 
   c.restore();
+  c.filter = 'none';
+  c.globalCompositeOperation = 'source-over';
 }
 
 function findShotIndex(t) {

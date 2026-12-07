@@ -211,7 +211,7 @@ async function testTexturesAndRegistry(browser) {
     assert.strictEqual(res.fogDeterministic, true, 'getOrganicFogTile must regenerate byte-identical PNG after clearTextureCache()');
 
     page.checkError();
-    console.log('PASS 1/2: Procedural Texture Cache & BG_LAYERS Registry');
+    console.log('PASS 1/3: Procedural Texture Cache & BG_LAYERS Registry');
   } finally {
     await page.close();
   }
@@ -391,10 +391,307 @@ async function testCinematicAtmosphere(browser) {
     );
 
     page.checkError();
-    console.log('PASS 2/2: Cinematic Atmosphere, Lighting, Weather & Film Split-Toning');
+    console.log('PASS 2/3: Cinematic Atmosphere, Lighting, Weather & Film Split-Toning');
   } finally {
     await page.close();
   }
+}
+
+async function testParallaxAndDOF(browser) {
+  const renderPath = path.join(ROOT, 'engine/core/render.js');
+  assert.ok(fs.existsSync(renderPath), 'engine/core/render.js must exist');
+  const renderSrc = fs.readFileSync(renderPath, 'utf8');
+  assert.ok(!renderSrc.includes('Math.random('), 'engine/core/render.js must contain zero Math.random(');
+
+  // 3A. 3-plane parallax shifts (far=0.48, mid=1.0, fg=1.32) + fg:false override
+  {
+    const scene = {
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      theme: 'night',
+      shots: [
+        {
+          start: 0,
+          end: 2.0,
+          bg: { set: '__test_parallax', time: 'night' },
+          cam: { mode: 'still', x: 0, y: 0 },
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [],
+        },
+        {
+          start: 2.0,
+          end: 4.0,
+          bg: { set: '__test_parallax', time: 'night' },
+          cam: { mode: 'still', x: 100, y: 0 },
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [],
+        },
+        {
+          start: 4.0,
+          end: 6.0,
+          bg: { set: '__test_parallax', time: 'night', fg: false },
+          cam: { mode: 'still', x: 0, y: 0 },
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [],
+        },
+      ],
+    };
+
+    const page = await openEngine(browser, scene);
+    try {
+      const res = await page.evaluate(() => {
+        const eng = window.ENGINE;
+        const { c, W, H, BG_LAYERS } = eng;
+        BG_LAYERS.__test_parallax = {
+          far: () => {
+            c.fillStyle = '#000000';
+            c.fillRect(-400, -400, W + 800, H + 800);
+            c.fillStyle = '#FF0000';
+            c.fillRect(400, 700, 30, 400);
+          },
+          mid: () => {
+            c.fillStyle = '#00FF00';
+            c.fillRect(600, 700, 30, 400);
+          },
+          fg: () => {
+            c.fillStyle = '#0000FF';
+            c.fillRect(800, 700, 30, 400);
+          },
+        };
+
+        const measureCentroids = () => {
+          const data = c.getImageData(0, 880, W, 1).data;
+          let rSum = 0, rCount = 0;
+          let gSum = 0, gCount = 0;
+          let bSum = 0, bCount = 0;
+          for (let x = 0; x < W; x++) {
+            const idx = x * 4;
+            const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+            if (r > 200 && g < 50 && b < 50) { rSum += x; rCount++; }
+            if (g > 200 && r < 50 && b < 50) { gSum += x; gCount++; }
+            if (b > 200 && r < 50 && g < 50) { bSum += x; bCount++; }
+          }
+          return {
+            farX: rCount ? rSum / rCount : null,
+            midX: gCount ? gSum / gCount : null,
+            fgX: bCount ? bSum / bCount : null,
+            rCount,
+            gCount,
+            bCount,
+          };
+        };
+
+        try {
+          window.render(0.5);
+          const at0 = measureCentroids();
+          window.render(2.5);
+          const at100 = measureCentroids();
+          window.render(4.5);
+          const noFg = measureCentroids();
+          return {
+            at0,
+            at100,
+            noFg,
+            filterAfter: c.filter,
+            compAfter: c.globalCompositeOperation,
+          };
+        } finally {
+          delete BG_LAYERS.__test_parallax;
+        }
+      });
+
+      assert.notStrictEqual(res.at0.farX, null, 'far red bar must render at cam.x=0');
+      assert.notStrictEqual(res.at0.midX, null, 'mid green bar must render at cam.x=0');
+      assert.notStrictEqual(res.at0.fgX, null, 'fg blue bar must render at cam.x=0');
+      assert.notStrictEqual(res.at100.farX, null, 'far red bar must render at cam.x=100');
+      assert.notStrictEqual(res.at100.midX, null, 'mid green bar must render at cam.x=100');
+      assert.notStrictEqual(res.at100.fgX, null, 'fg blue bar must render at cam.x=100');
+
+      const farShift = res.at0.farX - res.at100.farX;
+      const midShift = res.at0.midX - res.at100.midX;
+      const fgShift = res.at0.fgX - res.at100.fgX;
+
+      assert.ok(Math.abs(farShift - 48) <= 8, `far parallax shift must be ~48px (±8), got ${farShift}`);
+      assert.ok(Math.abs(midShift - 100) <= 8, `mid parallax shift must be ~100px (±8), got ${midShift}`);
+      assert.ok(Math.abs(fgShift - 132) <= 8, `fg parallax shift must be ~132px (±8), got ${fgShift}`);
+      assert.strictEqual(res.noFg.bCount, 0, `bg.fg: false must disable fg layer, found ${res.noFg.bCount} blue pixels`);
+      assert.ok(res.noFg.rCount > 0 && res.noFg.gCount > 0, 'far and mid must still render when bg.fg is false');
+      assert.strictEqual(res.filterAfter, 'none', 'c.filter must be none after render');
+      assert.strictEqual(res.compAfter, 'source-over', 'c.globalCompositeOperation must be source-over after render');
+
+      page.checkError();
+    } finally {
+      await page.close();
+    }
+  }
+
+  // 3B. Auto-DOF vs dof:false, fallback closeup_face across fade transition, and new atmo wiring
+  {
+    const scene = {
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      theme: 'night',
+      shots: [
+        {
+          start: 0,
+          end: 1.0,
+          bg: { time: 'night' },
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [],
+        },
+        {
+          start: 1.0,
+          end: 2.0,
+          trans: 'fade',
+          transDur: 0.4,
+          bg: { time: 'storm' }, // NO bg.set -> fallback backdrop with closeup_face across fade
+          els: [
+            { type: 'hero_aovang', x: 540, y: 1200, pose: 'closeup_face', expr: 'tense' },
+          ],
+        },
+        {
+          start: 2.0,
+          end: 3.0,
+          bg: { set: '__test_dof_stripes', time: 'night' },
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [
+            { type: 'hero_aovang', x: 540, y: 1200, pose: 'closeup_face', expr: 'focused' },
+          ],
+        },
+        {
+          start: 3.0,
+          end: 4.0,
+          bg: { set: '__test_dof_stripes', time: 'night' },
+          dof: false,
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [
+            { type: 'hero_aovang', x: 540, y: 1200, pose: 'closeup_face', expr: 'focused' },
+          ],
+        },
+        {
+          start: 4.0,
+          end: 5.0,
+          bg: { time: 'night' },
+          atmo: {
+            godRays: { x0: 220, y0: -40, angle: 0.55, len: 1600, alpha: 0.25 },
+            lightning: { period: 4, phase: 0.5, intensity: 0.45 },
+            embers: { x: 200, y: 600, w: 680, h: 900, count: 36, alpha: 0.85 },
+          },
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [],
+        },
+      ],
+    };
+
+    const page = await openEngine(browser, scene);
+    try {
+      const res = await page.evaluate(() => {
+        const eng = window.ENGINE;
+        const { c, cv, W, H, BG_LAYERS } = eng;
+
+        BG_LAYERS.__test_dof_stripes = {
+          mid: () => {
+            for (let x = 0; x < W; x += 4) {
+              c.fillStyle = ((x / 4) % 2 === 0) ? '#FFFFFF' : '#000000';
+              c.fillRect(x, 0, 4, H);
+            }
+          },
+        };
+
+        const edgeContrast = (rx, ry, rw, rh) => {
+          const d = c.getImageData(rx, ry, rw, rh).data;
+          let sum = 0;
+          let count = 0;
+          for (let y = 0; y < rh; y++) {
+            for (let x = 0; x < rw - 1; x++) {
+              const i0 = (y * rw + x) * 4;
+              const i1 = i0 + 4;
+              const l0 = 0.2126 * d[i0] + 0.7152 * d[i0 + 1] + 0.0722 * d[i0 + 2];
+              const l1 = 0.2126 * d[i1] + 0.7152 * d[i1 + 1] + 0.0722 * d[i1 + 2];
+              sum += Math.abs(l1 - l0);
+              count++;
+            }
+          }
+          return sum / count;
+        };
+
+        try {
+          // Auto-DOF vs dof:false
+          window.render(2.5);
+          const autoFilter = c.filter;
+          const autoComp = c.globalCompositeOperation;
+          const autoBgEdge = edgeContrast(60, 120, 160, 160);
+          const autoHeroEdge = edgeContrast(470, 1340, 140, 140);
+
+          window.render(3.5);
+          const noDofBgEdge = edgeContrast(60, 120, 160, 160);
+          const noDofHeroEdge = edgeContrast(470, 1340, 140, 140);
+
+          // Fallback closeup across fade transition determinism
+          window.render(1.15);
+          const fadeFilter = c.filter;
+          const fadeComp = c.globalCompositeOperation;
+          const fadePngA = cv.toDataURL('image/png');
+          window.render(1.15);
+          const fadePngB = cv.toDataURL('image/png');
+
+          // New atmo wiring in drawShotAtmosphere (at lightning flash window t = 4.52 -> tl = 0.52)
+          window.render(4.52);
+          const atmoFilter = c.filter;
+          const atmoComp = c.globalCompositeOperation;
+          const atmoPng = cv.toDataURL('image/png');
+
+          return {
+            autoBgEdge,
+            noDofBgEdge,
+            autoHeroEdge,
+            noDofHeroEdge,
+            autoFilter,
+            autoComp,
+            fadeFilter,
+            fadeComp,
+            fadePngLen: fadePngA.length,
+            fadeDeterministic: fadePngA === fadePngB,
+            atmoFilter,
+            atmoComp,
+            atmoPngLen: atmoPng.length,
+          };
+        } finally {
+          delete BG_LAYERS.__test_dof_stripes;
+        }
+      });
+
+      assert.ok(
+        res.noDofBgEdge > 30,
+        `Unblurred background stripes must have high edge contrast (>30), got ${res.noDofBgEdge}`
+      );
+      assert.ok(
+        res.autoBgEdge < res.noDofBgEdge * 0.5,
+        `Auto-DOF must soften background edge contrast by >50% (${res.autoBgEdge} vs ${res.noDofBgEdge})`
+      );
+      assert.ok(
+        res.autoHeroEdge > 2.0 && Math.abs(res.autoHeroEdge - res.noDofHeroEdge) < 1e-6,
+        `Hero torso/ink region must remain sharp during auto-DOF (${res.autoHeroEdge} vs ${res.noDofHeroEdge})`
+      );
+      assert.strictEqual(res.autoFilter, 'none', 'c.filter must be none after DOF shot');
+      assert.strictEqual(res.autoComp, 'source-over', 'c.globalCompositeOperation must be source-over after DOF shot');
+      assert.strictEqual(res.fadeFilter, 'none', 'c.filter must be none after fade+DOF shot');
+      assert.strictEqual(res.fadeComp, 'source-over', 'c.globalCompositeOperation must be source-over after fade+DOF shot');
+      assert.ok(res.fadePngLen > 2000, 'Fallback closeup across fade must produce non-empty frame');
+      assert.strictEqual(res.fadeDeterministic, true, 'Fallback closeup across fade must be byte-identical on repeat render');
+      assert.strictEqual(res.atmoFilter, 'none', 'c.filter must be none after godRays/lightning/embers shot');
+      assert.strictEqual(res.atmoComp, 'source-over', 'c.globalCompositeOperation must be source-over after atmo shot');
+      assert.ok(res.atmoPngLen > 2000, 'Shot with godRays/lightning/embers must render cleanly');
+
+      page.checkError();
+    } finally {
+      await page.close();
+    }
+  }
+
+  console.log('PASS 3/3: 3-Plane Parallax, Auto/Explicit DOF, Fallback Fade & Atmosphere Wiring');
 }
 
 async function runTests() {
@@ -402,6 +699,7 @@ async function runTests() {
   try {
     await testTexturesAndRegistry(browser);
     await testCinematicAtmosphere(browser);
+    await testParallaxAndDOF(browser);
     console.log('ALL CINEMATIC GRAPHICS TESTS PASSED');
   } finally {
     await browser.close();
