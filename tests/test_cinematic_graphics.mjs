@@ -211,7 +211,7 @@ async function testTexturesAndRegistry(browser) {
     assert.strictEqual(res.fogDeterministic, true, 'getOrganicFogTile must regenerate byte-identical PNG after clearTextureCache()');
 
     page.checkError();
-    console.log('PASS 1/3: Procedural Texture Cache & BG_LAYERS Registry');
+    console.log('PASS 1/4: Procedural Texture Cache & BG_LAYERS Registry');
   } finally {
     await page.close();
   }
@@ -391,7 +391,7 @@ async function testCinematicAtmosphere(browser) {
     );
 
     page.checkError();
-    console.log('PASS 2/3: Cinematic Atmosphere, Lighting, Weather & Film Split-Toning');
+    console.log('PASS 2/4: Cinematic Atmosphere, Lighting, Weather & Film Split-Toning');
   } finally {
     await page.close();
   }
@@ -691,7 +691,178 @@ async function testParallaxAndDOF(browser) {
     }
   }
 
-  console.log('PASS 3/3: 3-Plane Parallax, Auto/Explicit DOF, Fallback Fade & Atmosphere Wiring');
+  console.log('PASS 3/4: 3-Plane Parallax, Auto/Explicit DOF, Fallback Fade & Atmosphere Wiring');
+}
+
+async function testHeroCinematicLightingAndAnchors(browser) {
+  const heroPath = path.join(ROOT, 'engine/elements/hero_aovang.js');
+  const propsPath = path.join(ROOT, 'engine/elements/survival_props.js');
+  assert.ok(fs.existsSync(heroPath), 'engine/elements/hero_aovang.js must exist');
+  assert.ok(fs.existsSync(propsPath), 'engine/elements/survival_props.js must exist');
+  const heroSrc = fs.readFileSync(heroPath, 'utf8');
+  const propsSrc = fs.readFileSync(propsPath, 'utf8');
+  assert.ok(!heroSrc.includes('Math.random('), 'engine/elements/hero_aovang.js must contain zero Math.random(');
+  assert.ok(!propsSrc.includes('Math.random('), 'engine/elements/survival_props.js must contain zero Math.random(');
+
+  const scene = {
+    width: 1080,
+    height: 1920,
+    fps: 30,
+    theme: 'night',
+    shots: [
+      {
+        start: 0,
+        end: 2.0,
+        bg: { time: 'night' },
+        cam: 'still',
+        postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+        els: [],
+      },
+      {
+        start: 2.0,
+        end: 4.0,
+        bg: { time: 'night' },
+        cam: 'still',
+        els: [],
+      },
+      {
+        start: 4.0,
+        end: 6.0,
+        bg: { time: 'day' },
+        cam: 'still',
+        els: [],
+      },
+    ],
+  };
+
+  const page = await openEngine(browser, scene);
+  try {
+    const res = await page.evaluate(() => {
+      const cv = document.getElementById('c');
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      const shots = window.SCENE.shots;
+
+      const measureWarmth = (rx, ry, rw, rh) => {
+        const d = ctx.getImageData(rx, ry, rw, rh).data;
+        let sum = 0;
+        const n = rw * rh;
+        for (let i = 0; i < d.length; i += 4) {
+          sum += d[i] + d[i + 1] * 0.6 - d[i + 2];
+        }
+        return sum / Math.max(1, n);
+      };
+
+      const measureCyanShift = (rx, ry, rw, rh) => {
+        const d = ctx.getImageData(rx, ry, rw, rh).data;
+        let sum = 0;
+        const n = rw * rh;
+        for (let i = 0; i < d.length; i += 4) {
+          sum += d[i + 1] * 0.65 + d[i + 2] * 0.65 - d[i] * 0.5;
+        }
+        return sum / Math.max(1, n);
+      };
+
+      const countAnchors = (rx, ry, rw, rh) => {
+        const d = ctx.getImageData(rx, ry, rw, rh).data;
+        let parka = 0;
+        let pack = 0;
+        let roll = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i];
+          const g = d[i + 1];
+          const b = d[i + 2];
+          if (r > 160 && g > 110 && b < 105) parka++;
+          if (g > r + 5 && g >= b + 3 && r < 120 && g > 42 && b < 110) pack++;
+          if (r > 140 && g > 40 && g < 135 && b < 95 && r - g > 55 && g > b + 8) roll++;
+        }
+        return { parka, pack, roll };
+      };
+
+      // 1. Beam ON vs Beam OFF warm bounce light on hero's face & front chest (not ahead of flashlight)
+      shots[0].els = [
+        { type: 'hero_aovang', x: 520, y: 1280, s: 1.5, facing: 1, pose: 'stand_alert', expr: 'focused', hold: 'flashlight', beam: true },
+      ];
+      window.render(0.5);
+      const warmBeamOn = measureWarmth(505, 778, 68, 150);
+
+      shots[0].els = [
+        { type: 'hero_aovang', x: 520, y: 1280, s: 1.5, facing: 1, pose: 'stand_alert', expr: 'focused', hold: 'flashlight', beam: false },
+      ];
+      window.render(0.5);
+      const warmBeamOff = measureWarmth(505, 778, 68, 150);
+
+      // 2. Explicit e.light bounceColor: '#2DD4BF' vs default on hero front edge
+      shots[0].els = [
+        { type: 'hero_aovang', x: 520, y: 1280, s: 1.5, facing: 1, pose: 'stand_alert', expr: 'focused', hold: 'none' },
+      ];
+      window.render(0.5);
+      const cyanDefault = measureCyanShift(505, 778, 72, 240);
+
+      shots[0].els = [
+        {
+          type: 'hero_aovang',
+          x: 520,
+          y: 1280,
+          s: 1.5,
+          facing: 1,
+          pose: 'stand_alert',
+          expr: 'focused',
+          hold: 'none',
+          light: { bounceColor: '#2DD4BF', bounceStrength: 0.7 },
+        },
+      ];
+      window.render(0.5);
+      const cyanTeal = measureCyanShift(505, 778, 72, 240);
+
+      // 3. Review Focus #4: IP Anchors in both night & day renders (with full postfx)
+      shots[1].els = [
+        { type: 'hero_aovang', x: 520, y: 1280, s: 1.5, facing: 1, pose: 'stand_alert', expr: 'sweat', hold: 'flashlight', beam: true },
+      ];
+      window.render(2.5);
+      const nightAnchors = countAnchors(390, 740, 260, 560);
+
+      shots[2].els = [
+        { type: 'hero_aovang', x: 520, y: 1280, s: 1.5, facing: 1, pose: 'stand_alert', expr: 'determined', hold: 'radio' },
+      ];
+      window.render(4.5);
+      const dayAnchors = countAnchors(390, 740, 260, 560);
+
+      return {
+        warmDelta: warmBeamOn - warmBeamOff,
+        warmBeamOn,
+        warmBeamOff,
+        cyanDelta: cyanTeal - cyanDefault,
+        cyanTeal,
+        cyanDefault,
+        nightAnchors,
+        dayAnchors,
+      };
+    });
+
+    assert.ok(
+      res.warmDelta >= 4.0,
+      `Flashlight beam: true must bounce warm light onto hero face & front chest (delta=${res.warmDelta.toFixed(2)}, on=${res.warmBeamOn.toFixed(2)}, off=${res.warmBeamOff.toFixed(2)})`
+    );
+    assert.ok(
+      res.cyanDelta >= 4.0,
+      `Explicit light.bounceColor '#2DD4BF' must shift green/cyan on hero front edge (delta=${res.cyanDelta.toFixed(2)}, teal=${res.cyanTeal.toFixed(2)}, def=${res.cyanDefault.toFixed(2)})`
+    );
+
+    assert.ok(res.nightAnchors.parka >= 2500, `Night render must retain yellow parka pixels >= 2500, got ${res.nightAnchors.parka}`);
+    assert.ok(res.nightAnchors.pack >= 800, `Night render must retain olive backpack pixels >= 800, got ${res.nightAnchors.pack}`);
+    assert.ok(res.nightAnchors.roll >= 300, `Night render must retain terracotta bedroll pixels >= 300, got ${res.nightAnchors.roll}`);
+
+    assert.ok(res.dayAnchors.parka >= 2500, `Day render must retain yellow parka pixels >= 2500, got ${res.dayAnchors.parka}`);
+    assert.ok(res.dayAnchors.pack >= 800, `Day render must retain olive backpack pixels >= 800, got ${res.dayAnchors.pack}`);
+    assert.ok(res.dayAnchors.roll >= 300, `Day render must retain terracotta bedroll pixels >= 300, got ${res.dayAnchors.roll}`);
+
+    page.checkError();
+    console.log(
+      `PASS 4/4: Hero Dynamic Bounce Lighting (warm +${res.warmDelta.toFixed(1)}, teal +${res.cyanDelta.toFixed(1)}) & IP Anchors (night parka=${res.nightAnchors.parka}, day parka=${res.dayAnchors.parka})`
+    );
+  } finally {
+    await page.close();
+  }
 }
 
 async function runTests() {
@@ -700,6 +871,7 @@ async function runTests() {
     await testTexturesAndRegistry(browser);
     await testCinematicAtmosphere(browser);
     await testParallaxAndDOF(browser);
+    await testHeroCinematicLightingAndAnchors(browser);
     console.log('ALL CINEMATIC GRAPHICS TESTS PASSED');
   } finally {
     await browser.close();
