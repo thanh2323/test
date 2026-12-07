@@ -1,0 +1,29 @@
+# Thư viện cài lại được
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+.codegraph/
+
+# Work-in-progress điều phối nội bộ
+.superpowers/
+
+# File nặng không đưa vào git (lưu bằng vân tay SHA-256 trong videos/<chủ-đề>/van-tay.sha256)
+*.mp4
+*.wav
+*.webm
+*.mov
+*.mp3
+
+# Bộ đệm trung gian & file tạm render/voice
+.render-cache/
+.voice-cache/
+.aav-*
+
+# Tư liệu tham khảo bên ngoài (bản quyền bên thứ ba): chỉ giữ ghi chú *.md trong git
+brain/reference/*
+!brain/reference/.gitkeep
+!brain/reference/**/*.md
+
+# Khóa API cục bộ: tuyệt đối không đưa vào git
+.env
