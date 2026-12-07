@@ -226,7 +226,7 @@ export function drawMist(y0, y1, col = null, alpha = 0.25, t = 0) {
     const cx = (((xBase + t * speed) % (W + rx * 2)) + (W + rx * 2)) % (W + rx * 2) - rx;
     const cy = y0 + (0.35 + next() * 0.55) * bandH;
 
-    const wg = c.createRadialGradient(cx, cy, 0, cx, cy, rx);
+    const wg = c.createRadialGradient(0, 0, 0, 0, 0, rx);
     wg.addColorStop(0, rgba(color, a * 0.35));
     wg.addColorStop(1, rgba(color, 0));
     c.fillStyle = wg;

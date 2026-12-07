@@ -183,7 +183,7 @@ function resolveTheme(mode) {
   return SURVIVAL_THEMES.night;
 }
 
-let _worldTime = S.time || (S.theme && SURVIVAL_THEMES[S.theme] ? S.theme : 'night');
+let _worldTime = S.time || S.theme || 'night';
 export const T = { ...resolveTheme(_worldTime) };
 
 export function getWorldTime() {
@@ -194,7 +194,7 @@ export function setWorldTime(mode) {
   const next = mode || 'night';
   _worldTime = next;
   const theme = resolveTheme(next);
-  Object.assign(T, theme, { time: next });
+  Object.assign(T, theme);
   return T;
 }
 

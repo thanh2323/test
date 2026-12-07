@@ -98,10 +98,43 @@ async function runTests() {
         const fonts = [...document.fonts].filter(f => f.status === 'loaded').map(f => `${f.family}:${f.weight}`);
         const r1 = ctxMod.rng(42);
         const r2 = ctxMod.rng(42);
+
+        // Verify setWorldTime preserves canonical T.name and T.time for storm & freeze
+        ctxMod.setWorldTime('storm');
+        const stormState = { name: ctxMod.T.name, time: ctxMod.T.time };
+        ctxMod.setWorldTime('freeze');
+        const freezeState = { name: ctxMod.T.name, time: ctxMod.T.time };
+        ctxMod.setWorldTime('dusk');
+        const duskState = { name: ctxMod.T.name, time: ctxMod.T.time };
+        ctxMod.setWorldTime('night');
+
+        // Verify drawMist wisps visibly render in the mist band (horizontal variance + motion across t)
+        const sampleMistRow = tVal => {
+          ctxMod.c.save();
+          ctxMod.c.setTransform(1, 0, 0, 1, 0, 0);
+          ctxMod.c.fillStyle = '#000000';
+          ctxMod.c.fillRect(0, 0, ctxMod.W, ctxMod.H);
+          atmoMod.drawMist(700, 1080, '#FFFFFF', 0.4, tVal);
+          const data = ctxMod.c.getImageData(0, 880, ctxMod.W, 1).data;
+          ctxMod.c.restore();
+          const row = [];
+          for (let x = 0; x < ctxMod.W; x += 16) row.push(data[x * 4]);
+          return row;
+        };
+        const mistRow0 = sampleMistRow(0.0);
+        const mistRow5 = sampleMistRow(5.0);
+        const mistHorizSpread = Math.max(...mistRow0) - Math.min(...mistRow0);
+        const mistTimeDelta = mistRow0.reduce((acc, v, idx) => acc + Math.abs(v - mistRow5[idx]), 0);
+
         return {
           themes: Object.keys(ctxMod.SURVIVAL_THEMES),
           night: ctxMod.SURVIVAL_THEMES.night,
           day: ctxMod.SURVIVAL_THEMES.day,
+          stormState,
+          freezeState,
+          duskState,
+          mistHorizSpread,
+          mistTimeDelta,
           rngMatch: r1() === r2() && r1() === r2(),
           stepVal: animMod.stepTime(0.54, 12),
           interpScalar: animMod.interpVal(42, 0.5),
@@ -120,6 +153,14 @@ async function runTests() {
       });
 
       assert.deepStrictEqual(meta.themes.sort(), ['day', 'freeze', 'night', 'storm']);
+      assert.strictEqual(meta.stormState.name, 'storm', 'setWorldTime(storm) must set T.name === storm');
+      assert.strictEqual(meta.stormState.time, 'night', 'setWorldTime(storm) must preserve T.time === night');
+      assert.strictEqual(meta.freezeState.name, 'freeze', 'setWorldTime(freeze) must set T.name === freeze');
+      assert.strictEqual(meta.freezeState.time, 'dusk', 'setWorldTime(freeze) must preserve T.time === dusk');
+      assert.strictEqual(meta.duskState.name, 'dusk', 'setWorldTime(dusk) must set T.name === dusk');
+      assert.strictEqual(meta.duskState.time, 'dusk', 'setWorldTime(dusk) must preserve T.time === dusk');
+      assert.ok(meta.mistHorizSpread >= 8, `drawMist wisps must produce visible horizontal luminance variation, got spread=${meta.mistHorizSpread}`);
+      assert.ok(meta.mistTimeDelta >= 40, `drawMist wisps must visibly drift with t, got delta=${meta.mistTimeDelta}`);
       assert.strictEqual(meta.night.bg0, '#060C12');
       assert.strictEqual(meta.night.bg2, '#223B4D');
       assert.strictEqual(meta.night.rim, '#7DD3FC');
