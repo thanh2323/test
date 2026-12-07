@@ -1,7 +1,7 @@
 import assert from 'assert';
 import fs from 'fs';
 import path from 'path';
-import { ROOT, launchBrowser, openEngine } from '../scripts/lib/scene.mjs';
+import { ROOT, launchBrowser, openEngine, lintScene } from '../scripts/lib/scene.mjs';
 
 async function testTexturesAndRegistry(browser) {
   const texturesPath = path.join(ROOT, 'engine/look/textures.js');
@@ -211,7 +211,7 @@ async function testTexturesAndRegistry(browser) {
     assert.strictEqual(res.fogDeterministic, true, 'getOrganicFogTile must regenerate byte-identical PNG after clearTextureCache()');
 
     page.checkError();
-    console.log('PASS 1/4: Procedural Texture Cache & BG_LAYERS Registry');
+    console.log('PASS 1/5: Procedural Texture Cache & BG_LAYERS Registry');
   } finally {
     await page.close();
   }
@@ -391,7 +391,7 @@ async function testCinematicAtmosphere(browser) {
     );
 
     page.checkError();
-    console.log('PASS 2/4: Cinematic Atmosphere, Lighting, Weather & Film Split-Toning');
+    console.log('PASS 2/5: Cinematic Atmosphere, Lighting, Weather & Film Split-Toning');
   } finally {
     await page.close();
   }
@@ -691,7 +691,7 @@ async function testParallaxAndDOF(browser) {
     }
   }
 
-  console.log('PASS 3/4: 3-Plane Parallax, Auto/Explicit DOF, Fallback Fade & Atmosphere Wiring');
+  console.log('PASS 3/5: 3-Plane Parallax, Auto/Explicit DOF, Fallback Fade & Atmosphere Wiring');
 }
 
 async function testHeroCinematicLightingAndAnchors(browser) {
@@ -858,11 +858,316 @@ async function testHeroCinematicLightingAndAnchors(browser) {
 
     page.checkError();
     console.log(
-      `PASS 4/4: Hero Dynamic Bounce Lighting (warm +${res.warmDelta.toFixed(1)}, teal +${res.cyanDelta.toFixed(1)}) & IP Anchors (night parka=${res.nightAnchors.parka}, day parka=${res.dayAnchors.parka})`
+      `PASS 4/5: Hero Dynamic Bounce Lighting (warm +${res.warmDelta.toFixed(1)}, teal +${res.cyanDelta.toFixed(1)}) & IP Anchors (night parka=${res.nightAnchors.parka}, day parka=${res.dayAnchors.parka})`
     );
   } finally {
     await page.close();
   }
+}
+
+const SURVIVAL_SET_NAMES = [
+  'corridor_blackout',
+  'basement_b2',
+  'supermarket_dark',
+  'rooftop_storm',
+  'flooded_street',
+  'forest_camp',
+  'cutaway_plan',
+];
+
+async function testCinematicSets(browser) {
+  const setsPath = path.join(ROOT, 'engine/look/world/survival_sets.js');
+  assert.ok(fs.existsSync(setsPath), 'engine/look/world/survival_sets.js must exist');
+  const setsSrc = fs.readFileSync(setsPath, 'utf8');
+  assert.ok(!/\bMath\.random\s*\(/.test(setsSrc), 'engine/look/world/survival_sets.js must contain zero Math.random(');
+  assert.ok(!/\.fillText\s*\(/.test(setsSrc), 'engine/look/world/survival_sets.js must contain zero .fillText(');
+  assert.ok(!/\.strokeText\s*\(/.test(setsSrc), 'engine/look/world/survival_sets.js must contain zero .strokeText(');
+  for (const name of SURVIVAL_SET_NAMES) {
+    assert.ok(
+      new RegExp(`^BG_SET\\.${name}\\s*=`, 'm').test(setsSrc),
+      `survival_sets.js must expose top-level BG_SET.${name} assignment for static introspection`
+    );
+  }
+
+  // Verify 7-set BG_LAYERS, BG_SET compatibility, fg edge-only behavior, luminance floor >= 14, and day-night gap >= 35 on BOTH 16:9 and 9:16
+  for (const [label, width, height] of [['16:9', 1920, 1080], ['9:16', 1080, 1920]]) {
+    const scene = {
+      width,
+      height,
+      fps: 30,
+      theme: 'night',
+      shots: [
+        {
+          start: 0,
+          end: 4.0,
+          bg: { set: 'corridor_blackout', time: 'night', rain: true, fg: true },
+          cam: 'still',
+          els: [],
+        },
+      ],
+    };
+
+    const page = await openEngine(browser, scene);
+    const consoleErrors = [];
+    page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+
+    try {
+      const res = await page.evaluate(setNames => {
+        const eng = window.ENGINE;
+        const cv = document.getElementById('c');
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        const sh = window.SCENE.shots[0];
+        const W = cv.width;
+        const H = cv.height;
+
+        const registry = {};
+        for (const name of setNames) {
+          const layer = eng.BG_LAYERS ? eng.BG_LAYERS[name] : null;
+          registry[name] = {
+            hasBgSet: typeof eng.BG_SET[name] === 'function',
+            hasLayer: Boolean(layer && typeof layer === 'object'),
+            hasFar: Boolean(layer && typeof layer.far === 'function'),
+            hasMid: Boolean(layer && typeof layer.mid === 'function'),
+            hasFg: Boolean(layer && typeof layer.fg === 'function'),
+            defaultFg: layer ? layer.defaultFg : undefined,
+          };
+        }
+
+        const readyAll = setNames.every(n => registry[n].hasBgSet && registry[n].hasFar && registry[n].hasMid);
+        if (!readyAll) {
+          return { readyAll: false, registry };
+        }
+
+        const regionStats = (rx, ry, rw, rh) => {
+          const x = Math.max(0, Math.round(rx));
+          const y = Math.max(0, Math.round(ry));
+          const w = Math.min(W - x, Math.round(rw));
+          const h = Math.min(H - y, Math.round(rh));
+          const d = ctx.getImageData(x, y, w, h).data;
+          let sum = 0;
+          let sumSq = 0;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 16) {
+            const lum = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+            sum += lum;
+            sumSq += lum * lum;
+            n++;
+          }
+          const mean = sum / Math.max(1, n);
+          const variance = Math.max(0, sumSq / Math.max(1, n) - mean * mean);
+          return { mean, variance };
+        };
+
+        const diffPixels = (imgA, imgB) => {
+          let diff = 0;
+          let maxDelta = 0;
+          for (let i = 0; i < imgA.length; i += 4) {
+            const d = Math.abs(imgA[i] - imgB[i]) + Math.abs(imgA[i + 1] - imgB[i + 1]) + Math.abs(imgA[i + 2] - imgB[i + 2]);
+            if (d > 2) diff++;
+            if (d > maxDelta) maxDelta = d;
+          }
+          return { diff, maxDelta, total: imgA.length / 4 };
+        };
+
+        // Measure fg: true vs fg: false on corridor_blackout (night) and rooftop_storm (day)
+        const measureFgEffect = (setName, time, rain) => {
+          sh.bg = { set: setName, time, rain, fg: true };
+          window.render(1.0);
+          const fullOn = regionStats(0, 0, W, H);
+          const leftOn = ctx.getImageData(0, Math.round(H * 0.25), Math.round(W * 0.08), Math.round(H * 0.5)).data.slice();
+          const rightOn = ctx.getImageData(Math.round(W * 0.92), Math.round(H * 0.25), Math.round(W * 0.08), Math.round(H * 0.5)).data.slice();
+          const centerOn = ctx.getImageData(Math.round(W * 0.22), Math.round(H * 0.22), Math.round(W * 0.56), Math.round(H * 0.56)).data.slice();
+
+          sh.bg = { set: setName, time, rain, fg: false };
+          window.render(1.0);
+          const leftOff = ctx.getImageData(0, Math.round(H * 0.25), Math.round(W * 0.08), Math.round(H * 0.5)).data.slice();
+          const rightOff = ctx.getImageData(Math.round(W * 0.92), Math.round(H * 0.25), Math.round(W * 0.08), Math.round(H * 0.5)).data.slice();
+          const centerOff = ctx.getImageData(Math.round(W * 0.22), Math.round(H * 0.22), Math.round(W * 0.56), Math.round(H * 0.56)).data.slice();
+
+          const leftDiff = diffPixels(leftOn, leftOff);
+          const rightDiff = diffPixels(rightOn, rightOff);
+          const centerDiff = diffPixels(centerOn, centerOff);
+          return {
+            meanLum: fullOn.mean,
+            variance: fullOn.variance,
+            edgeDiff: leftDiff.diff + rightDiff.diff,
+            centerDiff: centerDiff.diff,
+          };
+        };
+
+        const corridor = measureFgEffect('corridor_blackout', 'night', true);
+        const rooftop = measureFgEffect('rooftop_storm', 'day', false);
+
+        // Verify direct BG_SET fallback invocation respects fg: true vs fg: false and renders all 7 sets cleanly
+        const directStats = {};
+        const defaultTime = {
+          corridor_blackout: 'night',
+          basement_b2: 'night',
+          supermarket_dark: 'night',
+          rooftop_storm: 'day',
+          flooded_street: 'day',
+          forest_camp: 'dusk',
+          cutaway_plan: 'night',
+        };
+        for (const name of setNames) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, W, H);
+          eng.setWorldTime(defaultTime[name] || 'night');
+          eng.BG_SET[name]({ time: defaultTime[name] || 'night', rain: name === 'corridor_blackout' }, 0.8, 0.8);
+          directStats[name] = regionStats(0, 0, W, H);
+        }
+
+        // Verify deterministic byte-identical render with BG_LAYERS + PostFX
+        sh.bg = { set: 'flooded_street', time: 'dusk', rain: true, fg: true };
+        window.render(1.1);
+        const detA = cv.toDataURL('image/png');
+        window.render(1.1);
+        const detB = cv.toDataURL('image/png');
+
+        return {
+          readyAll: true,
+          registry,
+          corridor,
+          rooftop,
+          directStats,
+          deterministic: detA === detB,
+        };
+      }, SURVIVAL_SET_NAMES);
+
+      assert.strictEqual(res.readyAll, true, `[${label}] Missing BG_LAYERS/BG_SET entries: ${JSON.stringify(res.registry)}`);
+      for (const name of SURVIVAL_SET_NAMES) {
+        const entry = res.registry[name];
+        assert.strictEqual(entry.hasBgSet, true, `[${label}] BG_SET.${name} missing`);
+        assert.strictEqual(entry.hasLayer, true, `[${label}] BG_LAYERS.${name} missing`);
+        assert.strictEqual(entry.hasFar, true, `[${label}] BG_LAYERS.${name}.far must be a function`);
+        assert.strictEqual(entry.hasMid, true, `[${label}] BG_LAYERS.${name}.mid must be a function`);
+        if (name === 'cutaway_plan') {
+          assert.strictEqual(entry.defaultFg, false, `[${label}] BG_LAYERS.cutaway_plan.defaultFg must be false`);
+        } else {
+          assert.strictEqual(entry.hasFg, true, `[${label}] BG_LAYERS.${name}.fg must be a function`);
+          assert.notStrictEqual(entry.defaultFg, false, `[${label}] BG_LAYERS.${name}.defaultFg must not be false`);
+        }
+        assert.ok(res.directStats[name].variance >= 20, `[${label}] Direct BG_SET.${name} rendered flat/blank`);
+      }
+
+      // Foreground edge framing vs unobstructed center hero area
+      assert.ok(
+        res.corridor.edgeDiff > 100,
+        `[${label}] corridor_blackout bg.fg: true vs false must differ on outer 8% edges (got ${res.corridor.edgeDiff}px)`
+      );
+      assert.strictEqual(
+        res.corridor.centerDiff,
+        0,
+        `[${label}] corridor_blackout fg must not intrude into center hero region (got ${res.corridor.centerDiff}px)`
+      );
+      assert.ok(
+        res.rooftop.edgeDiff > 100,
+        `[${label}] rooftop_storm bg.fg: true vs false must differ on outer 8% edges (got ${res.rooftop.edgeDiff}px)`
+      );
+      assert.strictEqual(
+        res.rooftop.centerDiff,
+        0,
+        `[${label}] rooftop_storm fg must not intrude into center hero region (got ${res.rooftop.centerDiff}px)`
+      );
+
+      // Review Focus #5: no crushed black on night corridor & >= 35 day-night luminance separation
+      assert.ok(
+        res.corridor.meanLum >= 14,
+        `[${label}] corridor_blackout(night) mean luminance must be >= 14 (not crushed black), got ${res.corridor.meanLum.toFixed(2)}`
+      );
+      const lumGap = res.rooftop.meanLum - res.corridor.meanLum;
+      assert.ok(
+        lumGap >= 35,
+        `[${label}] rooftop_storm(day) - corridor_blackout(night) luminance gap must be >= 35, got +${lumGap.toFixed(2)} (${res.rooftop.meanLum.toFixed(1)} vs ${res.corridor.meanLum.toFixed(1)})`
+      );
+      assert.strictEqual(res.deterministic, true, `[${label}] Upgraded 3-layer set render must be byte-identical`);
+      assert.strictEqual(consoleErrors.length, 0, `[${label}] Set render console errors: ${consoleErrors.join('; ')}`);
+
+      page.checkError();
+    } finally {
+      await page.close();
+    }
+  }
+
+  // Review Focus #2: 9:16 lintScene with corridor_blackout(night) + rooftop_storm(day) + hero_aovang + hud_panel + captions_short
+  {
+    const words = [
+      [0.10, 0.40, 'Tầng'],
+      [0.40, 0.70, '14'],
+      [0.70, 1.00, 'mất'],
+      [1.00, 1.35, 'điện'],
+      [1.65, 2.00, 'Lên'],
+      [2.00, 2.35, 'sân'],
+      [2.35, 2.75, 'thượng'],
+      [2.75, 3.10, 'ngay!'],
+    ];
+    const scene9x16 = {
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      theme: 'night',
+      words,
+      shots: [
+        {
+          start: 0,
+          end: 1.5,
+          bg: { set: 'corridor_blackout', time: 'night', rain: true, fg: true },
+          cam: { mode: 'breathe' },
+          els: [
+            { type: 'hero_aovang', x: 360, y: 1200, s: 1.45, facing: 1, pose: 'stand_alert', expr: 'sweat', hold: 'flashlight', beam: true },
+            {
+              type: 'hud_panel',
+              day: 3,
+              time: '22:15',
+              location: 'TẦNG 14 · MẤT ĐIỆN',
+              stats: [
+                { label: 'NƯỚC', val: [38, 34], color: '#38BDF8' },
+                { label: 'PIN', val: [22, 18], color: '#EF4444' },
+                { label: 'LỰC', val: 72, color: '#22C55E' },
+              ],
+            },
+            { type: 'captions_short', bandY: [1260, 1440], maxWords: 5 },
+          ],
+        },
+        {
+          start: 1.5,
+          end: 3.3,
+          bg: { set: 'rooftop_storm', time: 'day', fg: true },
+          cam: { mode: 'push_stop', from: 1.0, to: 1.05, tx: 12, ty: 0 },
+          els: [
+            { type: 'hero_aovang', x: 380, y: 1185, s: 1.45, facing: 1, pose: 'stand_alert', expr: 'determined', hold: 'radio', rimColor: '#FFE099' },
+            {
+              type: 'hud_panel',
+              day: 5,
+              time: '11:30',
+              location: 'SÂN THƯỢNG TẦNG 20',
+              stats: [
+                { label: 'NƯỚC', val: [64, 82], color: '#38BDF8' },
+                { label: 'PIN', val: 65, color: '#F4B41A' },
+                { label: 'LỰC', val: 58, color: '#22C55E' },
+              ],
+            },
+            { type: 'captions_short', bandY: [1260, 1440], maxWords: 5 },
+          ],
+        },
+      ],
+    };
+
+    const page = await openEngine(browser, scene9x16);
+    try {
+      const lintIssues = await lintScene(page, scene9x16);
+      assert.deepStrictEqual(
+        lintIssues,
+        [],
+        `9:16 scene with upgraded corridor_blackout(night) + rooftop_storm(day) + hero_aovang + hud_panel + captions_short must have 0 lint issues, got: ${JSON.stringify(lintIssues)}`
+      );
+      page.checkError();
+    } finally {
+      await page.close();
+    }
+  }
+
+  console.log('PASS 5/5: All 7 VN Sets 3-Layer BG_LAYERS, Parallax/FG Margins, Luminance Floor & 9:16 Lint Safety');
 }
 
 async function runTests() {
@@ -872,6 +1177,7 @@ async function runTests() {
     await testCinematicAtmosphere(browser);
     await testParallaxAndDOF(browser);
     await testHeroCinematicLightingAndAnchors(browser);
+    await testCinematicSets(browser);
     console.log('ALL CINEMATIC GRAPHICS TESTS PASSED');
   } finally {
     await browser.close();
