@@ -211,7 +211,187 @@ async function testTexturesAndRegistry(browser) {
     assert.strictEqual(res.fogDeterministic, true, 'getOrganicFogTile must regenerate byte-identical PNG after clearTextureCache()');
 
     page.checkError();
-    console.log('PASS 1/1: Procedural Texture Cache & BG_LAYERS Registry');
+    console.log('PASS 1/2: Procedural Texture Cache & BG_LAYERS Registry');
+  } finally {
+    await page.close();
+  }
+}
+
+async function testCinematicAtmosphere(browser) {
+  const atmoPath = path.join(ROOT, 'engine/look/atmosphere.js');
+  assert.ok(fs.existsSync(atmoPath), 'engine/look/atmosphere.js must exist');
+  const atmoSrc = fs.readFileSync(atmoPath, 'utf8');
+  assert.ok(!atmoSrc.includes('Math.random('), 'engine/look/atmosphere.js must contain zero Math.random(');
+
+  const scene = {
+    width: 1080,
+    height: 1920,
+    fps: 30,
+    theme: 'night',
+    shots: [
+      {
+        start: 0,
+        end: 1.0,
+        bg: { time: 'night' },
+        els: [],
+      },
+    ],
+  };
+
+  const page = await openEngine(browser, scene);
+  try {
+    const res = await page.evaluate(() => {
+      const eng = window.ENGINE;
+      if (!eng || !eng.atmo) return { error: 'window.ENGINE.atmo is missing' };
+      const atmo = eng.atmo;
+      const { c, W, H, setWorldTime } = eng;
+
+      const newExports = [
+        'drawGodRays',
+        'drawLightningFlash',
+        'drawHalation',
+        'drawAmbientOcclusion',
+        'drawEmbers',
+      ];
+      const missingExports = newExports.filter(k => typeof atmo[k] !== 'function');
+      if (missingExports.length > 0) {
+        return { missingExports };
+      }
+
+      const meanLum = (rx, ry, rw, rh) => {
+        const d = c.getImageData(rx, ry, rw, rh).data;
+        let sum = 0;
+        const n = rw * rh;
+        for (let i = 0; i < d.length; i += 4) {
+          sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        }
+        return sum / n;
+      };
+
+      const resetFill = hex => {
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.globalAlpha = 1;
+        c.globalCompositeOperation = 'source-over';
+        c.filter = 'none';
+        c.fillStyle = hex;
+        c.fillRect(0, 0, W, H);
+      };
+
+      setWorldTime('night');
+
+      // 1. drawGodRays delta on dark canvas
+      resetFill('#060C12');
+      const baseDark = meanLum(0, 0, W, H);
+      atmo.drawGodRays({ x0: 220, y0: -60, angle: 0.65, spread: 0.6, len: 1800, count: 6, alpha: 0.22, t: 0.4 });
+      const godRaysDelta = meanLum(0, 0, W, H) - baseDark;
+
+      // 2. drawHalation delta on dark canvas
+      resetFill('#060C12');
+      const halBase = meanLum(340, 760, 400, 400);
+      atmo.drawHalation(540, 960, 95, '#2DD4BF', 0.42);
+      const halationDelta = meanLum(340, 760, 400, 400) - halBase;
+
+      // 3. drawAmbientOcclusion drop on mid-gray canvas
+      resetFill('#808080');
+      const aoBase = meanLum(0, 0, W, 240);
+      atmo.drawAmbientOcclusion(0, 0, W, 240, 'top', 0.48, '#04090F');
+      const aoDrop = aoBase - meanLum(0, 0, W, 240);
+
+      // 4. drawEmbers delta on dark canvas
+      resetFill('#060C12');
+      const embBase = meanLum(280, 700, 520, 520);
+      atmo.drawEmbers(280, 700, 520, 520, 0.75, { count: 48, alpha: 0.9 });
+      const embersDelta = meanLum(280, 700, 520, 520) - embBase;
+
+      // 5. drawFlashlightBeam splash: true vs false at x0 + len * 0.95
+      resetFill('#060C12');
+      atmo.drawFlashlightBeam(120, 960, 0, 700, 0.34, 0, 0.36, '#FFE88A', { splash: false, lensStreak: true });
+      const beamNoSplashLum = meanLum(120 + Math.round(700 * 0.95) - 12, 960 - 12, 24, 24);
+
+      resetFill('#060C12');
+      atmo.drawFlashlightBeam(120, 960, 0, 700, 0.34, 0, 0.36, '#FFE88A', { splash: true, lensStreak: true });
+      const beamSplashLum = meanLum(120 + Math.round(700 * 0.95) - 12, 960 - 12, 24, 24);
+
+      // 6. drawRain splashes near y = 920
+      resetFill('#060C12');
+      atmo.drawRain(0, 0, W, H, 0.35, 60, -0.22, { seed: 'rain-splash-test' });
+      const rainNoSplashBand = meanLum(0, 900, W, 40);
+
+      resetFill('#060C12');
+      atmo.drawRain(0, 0, W, H, 0.35, 60, -0.22, {
+        seed: 'rain-splash-test',
+        splashes: { y: 920, count: 24, color: '#BAE6FD', alpha: 0.75 },
+      });
+      const rainSplashBand = meanLum(0, 900, W, 40);
+
+      // 7. drawLightningFlash determinism & flash window
+      resetFill('#060C12');
+      const darkBeforeFlash = meanLum(0, 0, W, H);
+      const flashOn1 = atmo.drawLightningFlash(0.52, { period: 4, phase: 0.5 });
+      const flashLitLum = meanLum(0, 0, W, H);
+      resetFill('#060C12');
+      const flashOn2 = atmo.drawLightningFlash(0.52, { period: 4, phase: 0.5 });
+      const flashOff = atmo.drawLightningFlash(2.5, { period: 4, phase: 0.5 });
+
+      // 8. applyAtmospherePostFX ceilings, state cleanup, and center luminance retention
+      resetFill('#808080');
+      const centerBefore = meanLum(W / 2 - 60, H / 2 - 60, 120, 120);
+      atmo.applyAtmospherePostFX({ t: 0.5, grain: 0.5, vig: 0.99 });
+      const centerAfter = meanLum(W / 2 - 60, H / 2 - 60, 120, 120);
+      const postComposite = c.globalCompositeOperation;
+      const postFilter = c.filter;
+
+      return {
+        missingExports,
+        godRaysDelta,
+        halationDelta,
+        aoDrop,
+        embersDelta,
+        beamNoSplashLum,
+        beamSplashLum,
+        rainNoSplashBand,
+        rainSplashBand,
+        flashOn1,
+        flashOn2,
+        flashOff,
+        flashDelta: flashLitLum - darkBeforeFlash,
+        centerRetention: centerAfter / centerBefore,
+        postComposite,
+        postFilter,
+      };
+    });
+
+    assert.strictEqual(res.error, undefined, res.error || '');
+    assert.deepStrictEqual(res.missingExports, [], `Missing atmosphere exports: ${JSON.stringify(res.missingExports)}`);
+
+    assert.ok(res.godRaysDelta > 1.5, `drawGodRays mean delta must be > 1.5, got ${res.godRaysDelta}`);
+    assert.ok(res.halationDelta > 1.5, `drawHalation mean delta must be > 1.5, got ${res.halationDelta}`);
+    assert.ok(res.aoDrop > 1.5, `drawAmbientOcclusion mean drop must be > 1.5, got ${res.aoDrop}`);
+    assert.ok(res.embersDelta > 1.5, `drawEmbers mean delta must be > 1.5, got ${res.embersDelta}`);
+
+    assert.ok(
+      res.beamSplashLum > res.beamNoSplashLum + 2.0,
+      `drawFlashlightBeam({ splash: true }) must illuminate endpoint brighter (${res.beamSplashLum} vs ${res.beamNoSplashLum})`
+    );
+    assert.ok(
+      res.rainSplashBand > res.rainNoSplashBand + 0.1,
+      `drawRain({ splashes: { y: 920 } }) must draw visible splashes near y=920 (${res.rainSplashBand} vs ${res.rainNoSplashBand})`
+    );
+
+    assert.ok(res.flashOn1 > 0.2, `drawLightningFlash(0.52) must return > 0.2, got ${res.flashOn1}`);
+    assert.strictEqual(res.flashOn1, res.flashOn2, 'drawLightningFlash must be deterministic');
+    assert.strictEqual(res.flashOff, 0, `drawLightningFlash(2.5) must return 0 outside flash window, got ${res.flashOff}`);
+    assert.ok(res.flashDelta > 1.5, `drawLightningFlash must visibly brighten canvas during flash, got ${res.flashDelta}`);
+
+    assert.strictEqual(res.postComposite, 'source-over', 'applyAtmospherePostFX must leave globalCompositeOperation === source-over');
+    assert.strictEqual(res.postFilter, 'none', 'applyAtmospherePostFX must leave filter === none');
+    assert.ok(
+      res.centerRetention >= 0.75,
+      `applyAtmospherePostFX must retain >= 75% center luminance even when passed vig=0.99/grain=0.5, got ${(res.centerRetention * 100).toFixed(1)}%`
+    );
+
+    page.checkError();
+    console.log('PASS 2/2: Cinematic Atmosphere, Lighting, Weather & Film Split-Toning');
   } finally {
     await page.close();
   }
@@ -221,6 +401,7 @@ async function runTests() {
   const browser = await launchBrowser();
   try {
     await testTexturesAndRegistry(browser);
+    await testCinematicAtmosphere(browser);
     console.log('ALL CINEMATIC GRAPHICS TESTS PASSED');
   } finally {
     await browser.close();

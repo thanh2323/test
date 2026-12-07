@@ -28,12 +28,14 @@ function getGrainTile() {
   return grainTile;
 }
 
-export function drawFlashlightBeam(x0, y0, angle = 0, len = 720 * K, spread = 0.34, t = 0, alpha = 0.32, color = null) {
+export function drawFlashlightBeam(x0, y0, angle = 0, len = 720 * K, spread = 0.34, t = 0, alpha = 0.32, color = null, opts = {}) {
   if (len <= 0) return;
   const col = color || T.beam || '#FFE88A';
   const flicker = 0.96 + 0.04 * Math.sin(t * 17.3) * Math.cos(t * 7.1 + 0.8);
   const a = clamp(alpha * flicker, 0, 0.85);
   const half = spread * 0.5;
+  const splash = opts.splash !== false;
+  const lensStreak = opts.lensStreak !== false;
 
   c.save();
   c.translate(x0, y0);
@@ -54,6 +56,26 @@ export function drawFlashlightBeam(x0, y0, angle = 0, len = 720 * K, spread = 0.
   c.closePath();
   c.fill();
 
+  // Lớp 1b: Tia thể tích nội bộ mảnh bên trong nón sáng
+  const rayCount = 4;
+  for (let i = 0; i < rayCount; i++) {
+    const u = (i / (rayCount - 1)) - 0.5;
+    const rAng = u * spread * 0.72 + Math.sin(t * 1.4 + i * 2.1) * 0.015;
+    const rHalf = spread * 0.085;
+    const rLen = len * (0.84 + 0.1 * Math.cos(t * 1.1 + i * 1.7));
+    const rAlpha = a * (0.16 + 0.06 * Math.sin(t * 2.3 + i * 1.9));
+    const gRay = c.createRadialGradient(0, 0, Math.min(6 * K, rLen * 0.2), 0, 0, rLen);
+    gRay.addColorStop(0, rgba('#FFFDF2', rAlpha * 1.1));
+    gRay.addColorStop(0.45, rgba(col, rAlpha * 0.55));
+    gRay.addColorStop(1, rgba(col, 0));
+    c.fillStyle = gRay;
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.arc(0, 0, rLen, rAng - rHalf, rAng + rHalf);
+    c.closePath();
+    c.fill();
+  }
+
   // Lớp 2: Lõi tia sáng tập trung
   const gCore = c.createRadialGradient(0, 0, Math.min(4 * K, len * 0.25), 0, 0, len * 0.92);
   gCore.addColorStop(0, rgba('#FFFDF2', a * 0.88));
@@ -67,6 +89,25 @@ export function drawFlashlightBeam(x0, y0, angle = 0, len = 720 * K, spread = 0.
   c.closePath();
   c.fill();
 
+  // Lớp 2b: Vệt dội sáng elip ở cuối chùm tia (bề mặt/tường)
+  if (splash) {
+    const sx = len * 0.95;
+    const rx = Math.max(24 * K, len * 0.14);
+    const ry = Math.max(24 * K, Math.tan(half) * len * 0.92);
+    c.save();
+    c.translate(sx, 0);
+    c.scale(1, ry / Math.max(1, rx));
+    const gSplash = c.createRadialGradient(0, 0, 0, 0, 0, rx);
+    gSplash.addColorStop(0, rgba('#FFFDF2', clamp(a * 0.62, 0, 0.72)));
+    gSplash.addColorStop(0.42, rgba(col, clamp(a * 0.34, 0, 0.5)));
+    gSplash.addColorStop(1, rgba(col, 0));
+    c.fillStyle = gSplash;
+    c.beginPath();
+    c.arc(0, 0, rx, 0, TAU);
+    c.fill();
+    c.restore();
+  }
+
   // Lớp 3: Điểm chói đầu thấu kính
   const flareR = Math.max(18 * K, len * 0.075);
   const gLens = c.createRadialGradient(0, 0, 0, 0, 0, flareR);
@@ -77,6 +118,25 @@ export function drawFlashlightBeam(x0, y0, angle = 0, len = 720 * K, spread = 0.
   c.beginPath();
   c.arc(0, 0, flareR, 0, TAU);
   c.fill();
+
+  // Lớp 3b: Vệt flare anamorphic ngang tinh tế tại nguồn phát
+  if (lensStreak) {
+    const streakW = Math.max(60 * K, len * 0.18);
+    const streakH = Math.max(2.5 * K, flareR * 0.16);
+    c.save();
+    c.rotate(-angle);
+    const gStreak = c.createLinearGradient(-streakW, 0, streakW, 0);
+    gStreak.addColorStop(0, rgba(col, 0));
+    gStreak.addColorStop(0.32, rgba(col, a * 0.32));
+    gStreak.addColorStop(0.5, rgba('#FFFFFF', clamp(a * 0.68, 0, 0.75)));
+    gStreak.addColorStop(0.68, rgba(col, a * 0.32));
+    gStreak.addColorStop(1, rgba(col, 0));
+    c.fillStyle = gStreak;
+    c.beginPath();
+    c.ellipse(0, 0, streakW, streakH, 0, 0, TAU);
+    c.fill();
+    c.restore();
+  }
 
   c.restore();
 }
@@ -158,6 +218,44 @@ export function drawRain(x = 0, y = 0, w = W, h = H, t = 0, count = 110, slant =
     c.moveTo(cx, cy);
     c.lineTo(cx + dx, cy + dy);
     c.stroke();
+  }
+
+  // Vệt nước bắn chữ V và gợn sóng tại mặt sàn/lan can nếu có opts.splashes
+  if (opts.splashes) {
+    const sp = typeof opts.splashes === 'object' ? opts.splashes : {};
+    const sy = sp.y ?? (y + h * 0.88);
+    const spCount = sp.count ?? Math.max(12, Math.round(count * 0.25));
+    const spCol = sp.color || baseCol;
+    const spAlpha = clamp((sp.alpha ?? 0.48) * alphaMul, 0, 1);
+    const spNext = rng(hash(`rain-splash:${opts.seed || 'default'}:${spCount}:${Math.round(sy)}`));
+
+    for (let i = 0; i < spCount; i++) {
+      const sx = x + spNext() * w;
+      const freq = 1.4 + spNext() * 1.6;
+      const phase = spNext();
+      const spreadScale = 0.75 + spNext() * 0.55;
+      const life = (((t * freq + phase) % 1) + 1) % 1;
+      const fade = (1 - life) * spAlpha;
+      if (fade <= 0.01) continue;
+
+      const ripR = (2.5 + life * 12) * K * spreadScale;
+      c.strokeStyle = rgba(spCol, fade * 0.65);
+      c.lineWidth = Math.max(0.8, 1.1 * K);
+      c.beginPath();
+      c.ellipse(sx, sy, ripR, ripR * 0.32, 0, 0, TAU);
+      c.stroke();
+
+      const sprayX = (3.5 + life * 9.5) * K * spreadScale;
+      const sprayY = Math.sin(life * Math.PI) * (7 + spreadScale * 6) * K;
+      c.strokeStyle = rgba(spCol, fade * 0.9);
+      c.lineWidth = Math.max(0.9, 1.3 * K);
+      c.beginPath();
+      c.moveTo(sx - sprayX * 0.25, sy - sprayY * 0.35);
+      c.lineTo(sx - sprayX, sy - sprayY);
+      c.moveTo(sx + sprayX * 0.25, sy - sprayY * 0.35);
+      c.lineTo(sx + sprayX, sy - sprayY);
+      c.stroke();
+    }
   }
 
   c.restore();
@@ -243,6 +341,248 @@ export function drawMist(y0, y1, col = null, alpha = 0.25, t = 0) {
   c.restore();
 }
 
+const SPLIT_TONE_PRESETS = {
+  day: { hi: '#FFD691', lo: '#234B6E', hiAlpha: 0.075, loAlpha: 0.065 },
+  storm: { hi: '#7DD3FC', lo: '#071220', hiAlpha: 0.075, loAlpha: 0.085 },
+  freeze: { hi: '#BAE6FD', lo: '#0C1E2E', hiAlpha: 0.075, loAlpha: 0.08 },
+  dusk: { hi: '#FFB870', lo: '#162436', hiAlpha: 0.08, loAlpha: 0.075 },
+  night: { hi: '#7DD3FC', lo: '#08141E', hiAlpha: 0.065, loAlpha: 0.085 },
+};
+
+/**
+ * Vẽ tia nắng/ánh trăng xuyên góc (God Rays) tất định bằng mode screen.
+ */
+export function drawGodRays(opts = {}) {
+  const x0 = opts.x0 ?? W * 0.22;
+  const y0 = opts.y0 ?? -H * 0.08;
+  const angle = opts.angle ?? 0.52;
+  const spread = opts.spread ?? 0.55;
+  const len = opts.len ?? Math.max(W, H) * 1.15;
+  const count = opts.count ?? 6;
+  const col = opts.color || T.rim || '#7DD3FC';
+  const alpha = clamp(opts.alpha ?? 0.16, 0, 0.55);
+  const t = opts.t ?? 0;
+  const seed = opts.seed ?? 'godrays';
+  if (len <= 0 || count <= 0 || alpha <= 0) return;
+
+  const next = rng(hash(`godrays:${seed}:${count}`));
+
+  c.save();
+  c.translate(x0, y0);
+  c.rotate(angle);
+  c.globalCompositeOperation = 'screen';
+
+  // Quầng nguồn sáng dịu tại gốc tia
+  const srcR = len * 0.3;
+  const gSrc = c.createRadialGradient(0, 0, 0, 0, 0, srcR);
+  gSrc.addColorStop(0, rgba(col, alpha * 0.45));
+  gSrc.addColorStop(1, rgba(col, 0));
+  c.fillStyle = gSrc;
+  c.beginPath();
+  c.arc(0, 0, srcR, 0, TAU);
+  c.fill();
+
+  for (let i = 0; i < count; i++) {
+    const u = count > 1 ? (i / (count - 1)) - 0.5 : 0;
+    const jitter = (next() - 0.5) * (spread / Math.max(2, count));
+    const rayAngle = u * spread + jitter;
+    const rayHalfW = (0.06 + next() * 0.08) * Math.max(0.3, spread);
+    const rayLen = len * (0.78 + next() * 0.28);
+    const phase = next() * TAU;
+    const freq = 0.35 + next() * 0.45;
+    const weight = 0.7 + next() * 0.5;
+    const shimmer = 0.72 + 0.28 * Math.sin(t * freq + phase);
+    const rayAlpha = clamp(alpha * shimmer * weight, 0, 0.55);
+
+    const gRay = c.createRadialGradient(0, 0, Math.min(12 * K, rayLen * 0.15), 0, 0, rayLen);
+    gRay.addColorStop(0, rgba(col, rayAlpha));
+    gRay.addColorStop(0.35, rgba(col, rayAlpha * 0.52));
+    gRay.addColorStop(0.78, rgba(col, rayAlpha * 0.14));
+    gRay.addColorStop(1, rgba(col, 0));
+
+    c.fillStyle = gRay;
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.arc(0, 0, rayLen, rayAngle - rayHalfW, rayAngle + rayHalfW);
+    c.closePath();
+    c.fill();
+  }
+
+  c.restore();
+}
+
+/**
+ * Chớp sét khí quyển tất định, trả về cường độ 0..1 để bối cảnh đồng bộ sáng.
+ */
+export function drawLightningFlash(t = 0, opts = {}) {
+  const period = opts.period ?? 9.5;
+  const phase = opts.phase ?? 1.4;
+  const intensity = clamp(opts.intensity ?? 0.38, 0, 0.9);
+  const col = opts.color || '#D8F3FF';
+  const region = opts.region || null;
+
+  if (period <= 0) return 0;
+  const localT = (((t - phase) % period) + period) % period;
+
+  let strength = 0;
+  if (localT < 0.02) {
+    strength = localT / 0.02;
+  } else if (localT < 0.14) {
+    strength = Math.pow(1 - (localT - 0.02) / 0.12, 1.6);
+  } else if (localT >= 0.18 && localT < 0.21) {
+    strength = ((localT - 0.18) / 0.03) * 0.62;
+  } else if (localT >= 0.21 && localT < 0.36) {
+    strength = Math.pow(1 - (localT - 0.21) / 0.15, 1.5) * 0.62;
+  }
+
+  strength = clamp(strength, 0, 1);
+  if (strength <= 0.001) return 0;
+
+  const rx = region ? (region.x ?? 0) : 0;
+  const ry = region ? (region.y ?? 0) : 0;
+  const rw = region ? (region.w ?? W) : W;
+  const rh = region ? (region.h ?? H) : H;
+  const a = clamp(strength * intensity, 0, 0.85);
+
+  c.save();
+  c.globalCompositeOperation = 'screen';
+  const gFlash = c.createLinearGradient(rx, ry, rx, ry + rh);
+  gFlash.addColorStop(0, rgba(col, a));
+  gFlash.addColorStop(0.45, rgba(col, a * 0.48));
+  gFlash.addColorStop(1, rgba(col, a * 0.14));
+  c.fillStyle = gFlash;
+  c.fillRect(rx, ry, rw, rh);
+  c.restore();
+
+  return strength;
+}
+
+/**
+ * Quầng sáng halation 2 lớp (lõi trắng gắt + hào quang phim màu) ở mode screen.
+ */
+export function drawHalation(x, y, r, color = '#2DD4BF', alpha = 0.36) {
+  if (!r || r <= 0 || alpha <= 0) return;
+  const a = clamp(alpha, 0, 1);
+
+  c.save();
+  c.globalCompositeOperation = 'screen';
+
+  const outerR = r * 2.1;
+  const gOuter = c.createRadialGradient(x, y, 0, x, y, outerR);
+  gOuter.addColorStop(0, rgba(color, a * 0.65));
+  gOuter.addColorStop(0.38, rgba(color, a * 0.28));
+  gOuter.addColorStop(0.75, rgba(color, a * 0.08));
+  gOuter.addColorStop(1, rgba(color, 0));
+  c.fillStyle = gOuter;
+  c.beginPath();
+  c.arc(x, y, outerR, 0, TAU);
+  c.fill();
+
+  const coreR = r * 0.78;
+  const gCore = c.createRadialGradient(x, y, 0, x, y, coreR);
+  gCore.addColorStop(0, rgba('#FFFFFF', clamp(a * 0.95, 0, 1)));
+  gCore.addColorStop(0.45, rgba(color, clamp(a * 0.55, 0, 1)));
+  gCore.addColorStop(1, rgba(color, 0));
+  c.fillStyle = gCore;
+  c.beginPath();
+  c.arc(x, y, coreR, 0, TAU);
+  c.fill();
+
+  c.restore();
+}
+
+/**
+ * Dải bóng tiếp xúc mềm (Ambient Occlusion) cho chân tường, góc trần và đáy vật thể.
+ */
+export function drawAmbientOcclusion(x, y, w, h, side = 'bottom', alpha = 0.42, color = '#04090F') {
+  if (w <= 0 || h <= 0 || alpha <= 0) return;
+  const a = clamp(alpha, 0, 0.95);
+  const dirs = {
+    bottom: [x, y + h, x, y],
+    top: [x, y, x, y + h],
+    left: [x, y, x + w, y],
+    right: [x + w, y, x, y],
+  };
+  const [x0, y0, x1, y1] = dirs[side] || dirs.bottom;
+
+  c.save();
+  const grad = c.createLinearGradient(x0, y0, x1, y1);
+  grad.addColorStop(0, rgba(color, a));
+  grad.addColorStop(0.28, rgba(color, a * 0.52));
+  grad.addColorStop(0.68, rgba(color, a * 0.14));
+  grad.addColorStop(1, rgba(color, 0));
+  c.fillStyle = grad;
+  c.fillRect(x, y, w, h);
+  c.restore();
+}
+
+/**
+ * Hạt tàn lửa bay lên hoặc bào tử lạnh trôi tất định trong vùng (x, y, w, h).
+ */
+export function drawEmbers(x, y, w, h, t = 0, opts = {}) {
+  const count = opts.count ?? 28;
+  const color = opts.color || '#FF9B42';
+  const coreColor = opts.coreColor || '#FFF3C4';
+  const speed = opts.speed ?? 42;
+  const drift = opts.drift ?? 18;
+  const alpha = clamp(opts.alpha ?? 0.8, 0, 1);
+  const seed = opts.seed || 'embers';
+  if (w <= 0 || h <= 0 || count <= 0 || alpha <= 0) return;
+
+  const next = rng(hash(`embers:${seed}:${count}`));
+
+  c.save();
+  c.beginPath();
+  c.rect(x, y, w, h);
+  c.clip();
+  c.globalCompositeOperation = 'screen';
+
+  for (let i = 0; i < count; i++) {
+    const x0 = next() * w;
+    const y0 = next() * h;
+    const size = (1.6 + next() * 2.8) * K;
+    const spMul = 0.65 + next() * 0.85;
+    const phase = next() * TAU;
+    const freq = 1.2 + next() * 2.4;
+
+    const travelY = t * speed * K * spMul;
+    const cy = y + (((y0 - travelY) % h) + h) % h;
+    const progress = clamp(1 - (cy - y) / Math.max(1, h), 0, 1);
+    const sway = Math.sin(t * freq + phase) * drift * K + Math.cos(t * (freq * 0.5) + phase * 1.3) * drift * 0.4 * K;
+    const cx = x + (((x0 + sway) % w) + w) % w;
+
+    const twinkle = 0.55 + 0.45 * Math.sin(t * (3.0 + freq) + phase * 2.1);
+    const edgeFade = Math.sin(progress * Math.PI);
+    const a = clamp(alpha * twinkle * (0.35 + 0.65 * edgeFade), 0, 1);
+
+    const haloR = size * 4.8;
+    const gHalo = c.createRadialGradient(cx, cy, 0, cx, cy, haloR);
+    gHalo.addColorStop(0, rgba(color, clamp(a * 0.72, 0, 1)));
+    gHalo.addColorStop(0.45, rgba(color, clamp(a * 0.28, 0, 1)));
+    gHalo.addColorStop(1, rgba(color, 0));
+    c.fillStyle = gHalo;
+    c.beginPath();
+    c.arc(cx, cy, haloR, 0, TAU);
+    c.fill();
+
+    if (speed > 0) {
+      c.strokeStyle = rgba(color, clamp(a * 0.55, 0, 1));
+      c.lineWidth = Math.max(1, size * 0.75);
+      c.beginPath();
+      c.moveTo(cx, cy);
+      c.lineTo(cx, cy + Math.min(18 * K, size * 3.2));
+      c.stroke();
+    }
+
+    c.fillStyle = rgba(coreColor, a);
+    c.beginPath();
+    c.arc(cx, cy, size, 0, TAU);
+    c.fill();
+  }
+
+  c.restore();
+}
+
 export function applyAtmospherePostFX(opts = {}) {
   const t = opts.t ?? 0;
   // Khóa trần tuyệt đối chuẩn Hybrid 1+3: grain <= 0.045, vignette <= 0.52 (không bít đen)
@@ -264,6 +604,22 @@ export function applyAtmospherePostFX(opts = {}) {
     bg.addColorStop(1, rgba(bCol, 0));
     c.globalCompositeOperation = 'screen';
     c.fillStyle = bg;
+    c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  // 1b. Film split-toning dịu theo tâm trạng cảnh (soft-light 0.06–0.09)
+  if (opts.grade !== false) {
+    const mood = T.name || T.time || 'night';
+    const preset = SPLIT_TONE_PRESETS[mood] || SPLIT_TONE_PRESETS.night;
+    const hiA = clamp(opts.gradeAlpha ?? preset.hiAlpha, 0.06, 0.09);
+    const loA = clamp(opts.gradeAlpha ?? preset.loAlpha, 0.06, 0.09);
+    const gGrade = c.createLinearGradient(0, 0, 0, H);
+    gGrade.addColorStop(0, rgba(preset.hi, hiA));
+    gGrade.addColorStop(0.52, 'rgba(128,128,128,0)');
+    gGrade.addColorStop(1, rgba(preset.lo, loA));
+    c.globalCompositeOperation = 'soft-light';
+    c.fillStyle = gGrade;
     c.fillRect(0, 0, W, H);
     c.globalCompositeOperation = 'source-over';
   }
@@ -300,4 +656,6 @@ export function applyAtmospherePostFX(opts = {}) {
   }
 
   c.restore();
+  c.globalCompositeOperation = 'source-over';
+  c.filter = 'none';
 }
