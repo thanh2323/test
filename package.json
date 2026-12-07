@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Engine và pipeline dựng video hoạt họa 2D Atmospheric Graphic Survival cho kênh Anh Áo Vàng Sinh Tồn.",
   "dependencies": {
-    "playwright": "1.48.2"
+    "playwright": "1.48.2",
+    "three": "^0.187.0"
   }
 }

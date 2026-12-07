@@ -198,12 +198,14 @@ export function setWorldTime(mode) {
   return T;
 }
 
-// Bộ đăng ký mở rộng cho Tasks 4–5 và videos/<tập>/props.js
+// Bộ đăng ký mở rộng cho Tasks 4–5, Engine 3D và videos/<tập>/props.js
 export const E = {};
 export const O = {};
 export const PROP = {};
 export const BG_SET = {};
 export const BG_LAYERS = {};
+export const SET_3D = {};
+export const PROP_3D = {};
 
 export const F = {
   UI: 'InterVN',
