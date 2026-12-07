@@ -203,6 +203,7 @@ export const E = {};
 export const O = {};
 export const PROP = {};
 export const BG_SET = {};
+export const BG_LAYERS = {};
 
 export const F = {
   UI: 'InterVN',

@@ -2,6 +2,7 @@
 import * as ctx from './core/ctx.js';
 import * as anim from './core/anim.js';
 import * as atmo from './look/atmosphere.js';
+import * as textures from './look/textures.js';
 import { draw } from './core/render.js';
 import { initReady } from './core/lint.js';
 
@@ -20,5 +21,6 @@ window.ENGINE = {
   ...ctx,
   anim,
   atmo,
+  textures,
   draw,
 };
