@@ -111,8 +111,9 @@ export function buildCorridorBlackout(scene, bg = {}) {
   const isDay = time === 'day';
   const hasRain = bg.rain !== false;
   const hasLightning = bg.lightning !== false && !isDay;
-  const seed = Number(bg.seed ?? 1401);
-  const rand = rng(hash(`corridor_blackout:${seed}`));
+  const seedStr = String(bg.seed ?? 1401);
+  const seedNum = hash(`corridor_blackout:${seedStr}`) % 100000;
+  const rand = rng(hash(`corridor_blackout_rng:${seedStr}`));
 
   const fogCol = isDay ? '#35546a' : '#08131d';
   scene.background = new THREE.Color(fogCol);
@@ -220,7 +221,7 @@ export function buildCorridorBlackout(scene, bg = {}) {
     const doorProp = createApartmentDoorVN({
       number: dc.room,
       openRatio: dc.openRatio,
-      seed: seed + i * 19,
+      seed: seedNum + i * 19,
       pos: [W_HALF - 0.01, 0, dc.z],
       rotY: -Math.PI * 0.5,
     });
@@ -434,7 +435,7 @@ export function buildCorridorBlackout(scene, bg = {}) {
   }
 
   const rainSys = hasRain
-    ? create3DRainSystem({ xMin: -5.8, xMax: -2.0, yMin: -0.5, yMax: 4.5, zMin: -5.0, zMax: 4.0 }, 220, seed + 55, '#9ed8f5', 0.44)
+    ? create3DRainSystem({ xMin: -5.8, xMax: -2.0, yMin: -0.5, yMax: 4.5, zMin: -5.0, zMax: 4.0 }, 220, seedNum + 55, '#9ed8f5', 0.44)
     : null;
   if (rainSys) {
     rainSys.object.userData.noAO = true;

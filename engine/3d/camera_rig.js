@@ -15,23 +15,40 @@ const _dir = new THREE.Vector3();
 const _right = new THREE.Vector3();
 const _camUp = new THREE.Vector3();
 
+function vec3Fallback(fb) {
+  if (fb && fb.isVector3) return [fb.x, fb.y, fb.z];
+  if (Array.isArray(fb)) return fb;
+  if (fb && typeof fb === 'object') return [fb.x, fb.y, fb.z];
+  return [0, 0, 0];
+}
+
 function readVec3(out, v, fallback) {
-  if (v && v.isVector3) return out.copy(v);
+  const fb = vec3Fallback(fallback);
+  const fx = Number.isFinite(fb[0]) ? fb[0] : 0;
+  const fy = Number.isFinite(fb[1]) ? fb[1] : 0;
+  const fz = Number.isFinite(fb[2]) ? fb[2] : 0;
+  if (v && v.isVector3) {
+    return out.set(
+      Number.isFinite(v.x) ? v.x : fx,
+      Number.isFinite(v.y) ? v.y : fy,
+      Number.isFinite(v.z) ? v.z : fz
+    );
+  }
   if (Array.isArray(v)) {
     return out.set(
-      Number.isFinite(v[0]) ? v[0] : fallback[0],
-      Number.isFinite(v[1]) ? v[1] : fallback[1],
-      Number.isFinite(v[2]) ? v[2] : fallback[2]
+      Number.isFinite(v[0]) ? v[0] : fx,
+      Number.isFinite(v[1]) ? v[1] : fy,
+      Number.isFinite(v[2]) ? v[2] : fz
     );
   }
   if (v && typeof v === 'object') {
     return out.set(
-      Number.isFinite(v.x) ? v.x : fallback[0],
-      Number.isFinite(v.y) ? v.y : fallback[1],
-      Number.isFinite(v.z) ? v.z : fallback[2]
+      Number.isFinite(v.x) ? v.x : fx,
+      Number.isFinite(v.y) ? v.y : fy,
+      Number.isFinite(v.z) ? v.z : fz
     );
   }
-  return out.set(fallback[0], fallback[1], fallback[2]);
+  return out.set(fx, fy, fz);
 }
 
 function easeFn(name, fallback = eio) {
@@ -220,11 +237,11 @@ export function applyCameraRig(camera, camCfg, defaultCam, tl = 0, dur = 1) {
           if (safeTl <= tb) {
             const p = easeFn(b.ease, eio)(seg(safeTl, ta, tb));
             readVec3(_fromPos, a.pos, defPos);
-            readVec3(_toPos, b.pos, a.pos || defPos);
+            readVec3(_toPos, b.pos, _fromPos);
             _pos.lerpVectors(_fromPos, _toPos, p);
 
             readVec3(_fromLook, a.lookAt, defLook);
-            readVec3(_toLook, b.lookAt, a.lookAt || defLook);
+            readVec3(_toLook, b.lookAt, _fromLook);
             _look.lerpVectors(_fromLook, _toLook, p);
 
             const fa = Number.isFinite(a.fov) ? a.fov : defFov;

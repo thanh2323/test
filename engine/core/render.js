@@ -310,6 +310,10 @@ function renderShot(sh, t, idx = 0, opts = {}) {
     return;
   }
 
+  if (typeof window !== 'undefined' && window.ENGINE) {
+    window.ENGINE._project3D = null;
+  }
+
   const cam = camTransform(sh, t - sh.start);
   const layer = bgCfg.set && BG_LAYERS[bgCfg.set];
   const bgFn = !layer && bgCfg.set && BG_SET[bgCfg.set];

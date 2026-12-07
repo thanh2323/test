@@ -32,7 +32,7 @@ const shot = (page, t) => page.evaluate(async t => {
 }, t).then(b64 => b64 ? Buffer.from(b64, 'base64') : snap(page));
 
 async function openSceneBrowser() {
-  const wantsGpu = scene.mode === '3d' && (opt('--gpu') || 'auto') !== 'off';
+  const wantsGpu = (scene.mode === '3d' || (Array.isArray(scene.shots) && scene.shots.some(s => s && s.mode === '3d'))) && (opt('--gpu') || 'auto') !== 'off';
   if (wantsGpu) {
     let browser = null;
     try {

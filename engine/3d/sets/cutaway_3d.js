@@ -99,7 +99,8 @@ export function buildCutaway3D(scene, bg = {}) {
   const time = bg.time || 'night';
   const isDay = time === 'day';
   const hasRain = bg.rain !== false;
-  const seed = Number(bg.seed ?? 3001);
+  const seedStr = String(bg.seed ?? 3001);
+  const seedNum = hash(`cutaway_3d:${seedStr}`) % 100000;
 
   const bgHex = isDay ? '#1b344a' : '#102030';
   scene.background = new THREE.Color(bgHex);
@@ -571,7 +572,7 @@ export function buildCutaway3D(scene, bg = {}) {
 
   // ── 6. MƯA BÃO 3D & HỆ CHIẾU SÁNG MÔ HÌNH FERN SẠCH SẼ ──
   const rainSys = hasRain
-    ? create3DRainSystem({ xMin: -8.5, xMax: 8.5, yMin: 0.0, yMax: 12.5, zMin: -4.5, zMax: 5.5 }, 140, seed + 88, '#9ed8f5', 0.20)
+    ? create3DRainSystem({ xMin: -8.5, xMax: 8.5, yMin: 0.0, yMax: 12.5, zMin: -4.5, zMax: 5.5 }, 140, seedNum + 88, '#9ed8f5', 0.20)
     : null;
   if (rainSys) {
     rainSys.object.userData.noAO = true;

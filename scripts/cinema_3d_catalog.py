@@ -696,7 +696,7 @@ def render_motion_demo(out_mp4: str) -> dict:
     os.makedirs(os.path.dirname(out_abs), exist_ok=True)
     scene = build_motion_demo_scene()
 
-    tmp_dir = tempfile.mkdtemp(prefix='.aav-demo3d-', dir='/tmp')
+    tmp_dir = tempfile.mkdtemp(prefix='.aav-demo3d-', dir=ROOT)
     try:
         scene_path = os.path.join(tmp_dir, 'scene.json')
         with open(scene_path, 'w', encoding='utf-8') as f:

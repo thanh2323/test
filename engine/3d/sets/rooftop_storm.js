@@ -158,8 +158,9 @@ export function buildRooftopStorm(scene, bg = {}) {
   const isDusk = time === 'dusk';
   const isNight = !isDay && !isDusk;
   const hasRain = Boolean(bg.rain);
-  const seed = Number(bg.seed ?? 2001);
-  const rand = rng(hash(`rooftop_storm:${seed}`));
+  const seedStr = String(bg.seed ?? 2001);
+  const seedNum = hash(`rooftop_storm:${seedStr}`) % 100000;
+  const rand = rng(hash(`rooftop_storm_rng:${seedStr}`));
 
   const fogCol = isDay ? '#b8946e' : isDusk ? '#52495a' : '#0b1824';
   scene.background = new THREE.Color(fogCol);
@@ -500,7 +501,7 @@ export function buildRooftopStorm(scene, bg = {}) {
     const tObj = createDetailedTower({
       ...cfg,
       baseY: floodY,
-      seed: seed + 100 + idx * 13,
+      seed: seedNum + 100 + idx * 13,
       isDay,
       isDusk,
       detailed: true,
@@ -522,7 +523,7 @@ export function buildRooftopStorm(scene, bg = {}) {
       d: 4.4 + rand() * 2.8,
       h: 24 + rand() * 14,
       baseY: floodY,
-      seed: seed + 300 + i * 17,
+      seed: seedNum + 300 + i * 17,
       isDay,
       isDusk,
       detailed: true,
@@ -544,7 +545,7 @@ export function buildRooftopStorm(scene, bg = {}) {
       d: 5.0 + rand() * 3.5,
       h: 26 + rand() * 18,
       baseY: floodY,
-      seed: seed + 600 + i * 23,
+      seed: seedNum + 600 + i * 23,
       isDay,
       isDusk,
       detailed: false,
@@ -605,7 +606,7 @@ export function buildRooftopStorm(scene, bg = {}) {
   scene.add(lightningLight);
 
   const rainSys = hasRain
-    ? create3DRainSystem({ xMin: -6.5, xMax: 6.5, yMin: -0.5, yMax: 6.5, zMin: -6.5, zMax: 5.5 }, 240, seed + 77, '#bae6fd', isDay ? 0.32 : 0.45)
+    ? create3DRainSystem({ xMin: -6.5, xMax: 6.5, yMin: -0.5, yMax: 6.5, zMin: -6.5, zMax: 5.5 }, 240, seedNum + 77, '#bae6fd', isDay ? 0.32 : 0.45)
     : null;
   if (rainSys) {
     rainSys.object.userData.noAO = true;

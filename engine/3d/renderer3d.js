@@ -205,6 +205,7 @@ function disposeShotEntry(entry) {
       }
     }
     if (obj.isLight) lights.add(obj);
+    if (obj.isInstancedMesh && typeof obj.dispose === 'function') obj.dispose();
   });
 
   for (const g of geometries) g.dispose();
@@ -240,10 +241,18 @@ function buildShotEntry(sh, shotKey, sig) {
 
   let heroRig = null;
   if (sh.hero3d !== false && (sh.hero3d || setResult.defaultHero)) {
+    const shotHero = (sh.hero3d && typeof sh.hero3d === 'object') ? sh.hero3d : {};
     const heroOpts = {
       ...(setResult.defaultHero || {}),
-      ...(typeof sh.hero3d === 'object' ? sh.hero3d : {}),
+      ...shotHero,
     };
+    if (Array.isArray(shotHero.pos)) {
+      if (shotHero.x === undefined) delete heroOpts.x;
+      if (shotHero.y === undefined) delete heroOpts.y;
+      if (shotHero.z === undefined) delete heroOpts.z;
+    } else if (shotHero.x !== undefined || shotHero.y !== undefined || shotHero.z !== undefined) {
+      delete heroOpts.pos;
+    }
     heroRig = createHero3D(heroOpts);
     scene.add(heroRig.group);
   }

@@ -618,6 +618,56 @@ class TestSoundAndQA(unittest.TestCase):
             self.assertTrue(math.isfinite(lufs))
             self.assertTrue(math.isfinite(tp))
 
+    def test_qa_recognizes_3d_camera_modes_and_catches_3d_still(self):
+        sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+        try:
+            import qa as qa_mod
+        finally:
+            sys.path.pop(0)
+
+        for mode in ('orbit', 'dolly', 'over_shoulder_push', 'low_angle_hero'):
+            gap, viol = qa_mod.compute_static_gaps({
+                'mode': '3d',
+                'shots': [{'start': 0.0, 'end': 6.0, 'cam': {'mode': mode}, 'els': []}],
+            })
+            self.assertEqual(gap, 0.0, f'3D cam mode {mode} should have 0 static gap, got {gap}')
+            self.assertEqual(viol, [], f'3D cam mode {mode} should have 0 violations, got {viol}')
+
+            gap3d, viol3d = qa_mod.compute_static_gaps({
+                'mode': '3d',
+                'shots': [{'start': 0.0, 'end': 6.0, 'cam3d': {'mode': mode}, 'els': []}],
+            })
+            self.assertEqual(gap3d, 0.0, f'3D cam3d mode {mode} should have 0 static gap, got {gap3d}')
+            self.assertEqual(viol3d, [], f'3D cam3d mode {mode} should have 0 violations, got {viol3d}')
+
+        for keys in (
+            [{'t': 0.0, 'pos': [0, 2, 6], 'lookAt': [0, 1, 0]}, {'t': 6.0, 'pos': [2, 2.5, 4], 'lookAt': [0, 1, 0]}],
+            [{'t': 0.0, 'pos': {'x': 0, 'y': 2, 'z': 6}, 'lookAt': {'x': 0, 'y': 1, 'z': 0}}, {'t': 6.0, 'lookAt': {'x': 1.5, 'y': 1, 'z': 0}}],
+            [{'t': 0.0, 'pos': [0, 2, 6], 'fov': 42}, {'t': 6.0, 'fov': 32}],
+            [{'t': 0.0, 'pos': [0, 2, 6], 'roll': 0.0}, {'t': 6.0, 'roll': 0.15}],
+        ):
+            g_k, v_k = qa_mod.compute_static_gaps({
+                'mode': '3d',
+                'shots': [{'start': 0.0, 'end': 6.0, 'cam': {'mode': 'keys', 'keys': keys}, 'els': []}],
+            })
+            self.assertEqual(g_k, 0.0, f'3D keys {keys} should have 0 static gap, got {g_k}')
+            self.assertEqual(v_k, [], f'3D keys {keys} should have 0 violations, got {v_k}')
+
+        # 6.0s still shots (via cam or cam3d) and unchanged 3D keys must still be flagged
+        for still_shot in (
+            {'start': 0.0, 'end': 6.0, 'cam': 'still', 'els': []},
+            {'start': 0.0, 'end': 6.0, 'cam3d': {'mode': 'still'}, 'els': []},
+            {
+                'start': 0.0,
+                'end': 6.0,
+                'cam': {'mode': 'keys', 'keys': [{'t': 0.0, 'pos': {'x': 0, 'y': 2, 'z': 6}, 'fov': 42}, {'t': 6.0}]},
+                'els': [],
+            },
+        ):
+            g_s, v_s = qa_mod.compute_static_gaps({'mode': '3d', 'shots': [still_shot]})
+            self.assertEqual(g_s, 6.0, f'Static 6.0s shot {still_shot} must report gap=6.0, got {g_s}')
+            self.assertEqual(len(v_s), 1, f'Static 6.0s shot {still_shot} must report 1 violation, got {v_s}')
+
     def test_no_forbidden_references_in_sound_and_qa(self):
         forbidden = ['gocnhinkhac', 'Sổ Tay Kẻ Khờ', 'Thanh Bình', 'Noir']
         for path in (SOUND_PY, QA_PY):

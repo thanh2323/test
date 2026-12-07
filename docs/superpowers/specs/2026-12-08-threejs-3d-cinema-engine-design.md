@@ -131,7 +131,7 @@ Khác với bản spike dựng lại toàn bộ `THREE.Scene` cho mỗi lần g�
       ],
       "postfx": { "letterbox": 0.039, "vig": 0.42, "grain": 0.022, "bloom": 0.32 },
       "els": [
-        { "type": "hud_panel", "day": 3, "time": "22:15", "location": "CHUNG CƯ TẦNG 14 · MẤT ĐIỆN", "stats": { "water": 34, "battery": 18, "stamina": 72 } },
+        { "type": "hud_panel", "day": 3, "time": "22:15", "location": "CHUNG CƯ TẦNG 14 · MẤT ĐIỆN", "stats": [{ "label": "NƯỚC", "val": 34, "tone": "cyan" }, { "label": "PIN ĐÈN", "val": 18, "tone": "red" }, { "label": "THỂ LỰC", "val": 72, "tone": "green" }] },
         { "type": "choice_ab", "a": { "title": "Lên sân thượng hứng mưa", "sub": "An toàn hơn · Tốn 30% thể lực" }, "b": { "title": "Xuống hầm B2 tìm nước", "sub": "Đủ 5 ngày · Phải qua cầu thang tối" } }
       ]
     }

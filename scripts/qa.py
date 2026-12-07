@@ -182,6 +182,60 @@ def subtract_intervals(base: tuple[float, float], covers: list[tuple[float, floa
     return uncovered
 
 
+def _parse_vec3(v):
+    if isinstance(v, (list, tuple)) and len(v) >= 3:
+        try:
+            return (float(v[0]), float(v[1]), float(v[2]))
+        except (TypeError, ValueError):
+            return None
+    if isinstance(v, dict):
+        try:
+            return (
+                float(v['x']) if v.get('x') is not None else 0.0,
+                float(v['y']) if v.get('y') is not None else 0.0,
+                float(v['z']) if v.get('z') is not None else 0.0,
+            )
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _keys_segment_changed(a: dict, b: dict) -> bool:
+    for f in ('x', 'y', 'zoom', 'rot'):
+        default = 1.0 if f == 'zoom' else 0.0
+        va = float(a[f]) if a.get(f) is not None else default
+        vb = float(b[f]) if b.get(f) is not None else default
+        if abs(vb - va) > 1e-4:
+            return True
+    for vf in ('pos', 'lookAt'):
+        bv = b.get(vf)
+        if bv is None:
+            continue
+        av = a.get(vf)
+        if av is None:
+            return True
+        pa, pb = _parse_vec3(av), _parse_vec3(bv)
+        if pa is not None and pb is not None and any(abs(pb[k] - pa[k]) > 1e-4 for k in range(3)):
+            return True
+    if b.get('fov') is not None:
+        try:
+            fb = float(b['fov'])
+            fa = float(a['fov']) if a.get('fov') is not None else 42.0
+            if abs(fb - fa) > 1e-4:
+                return True
+        except (TypeError, ValueError):
+            pass
+    if b.get('roll') is not None:
+        try:
+            rb = float(b['roll'])
+            ra = float(a['roll']) if a.get('roll') is not None else float(a.get('rot', 0.0) or 0.0)
+            if abs(rb - ra) > 1e-4:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
+
+
 def compute_static_gaps(scene: dict) -> tuple[float, list[dict]]:
     """Compute max static hold across all shots counting cam moves, actionAt, HUD interp, and popups."""
     shots = scene.get('shots') or []
@@ -199,11 +253,11 @@ def compute_static_gaps(scene: dict) -> tuple[float, list[dict]]:
         events: list[float] = [0.0, dur]
 
         # 1. Camera motion analysis
-        raw_cam = sh.get('cam')
+        raw_cam = sh.get('cam3d') or sh.get('cam')
         if raw_cam and raw_cam != 'still':
             cfg = {'mode': raw_cam} if isinstance(raw_cam, str) else (raw_cam if isinstance(raw_cam, dict) else {})
             mode = str(cfg.get('mode') or 'still').strip().lower()
-            if mode in ('breathe', 'handheld_tense'):
+            if mode in ('breathe', 'handheld_tense', 'over_shoulder_push', 'dolly', 'orbit', 'low_angle_hero'):
                 active_intervals.append((0.0, dur))
             elif mode == 'shake':
                 at = max(0.0, float(cfg.get('at', 0.0)))
@@ -234,11 +288,7 @@ def compute_static_gaps(scene: dict) -> tuple[float, list[dict]]:
                         tb = min(dur, float(b.get('t', dur)))
                         if tb <= ta:
                             continue
-                        changed = any(
-                            abs(float(b.get(f, 0.0 if f != 'zoom' else 1.0)) - float(a.get(f, 0.0 if f != 'zoom' else 1.0))) > 1e-4
-                            for f in ('x', 'y', 'zoom', 'rot')
-                        )
-                        if changed:
+                        if _keys_segment_changed(a, b):
                             active_intervals.append((ta, tb))
                         if 0.0 < tb < dur:
                             events.append(tb)

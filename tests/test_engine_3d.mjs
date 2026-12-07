@@ -657,6 +657,8 @@ function buildTestStageCode() {
       shot1GeoDisposed: false,
       shot1MatDisposed: false,
       shot1LightDisposed: false,
+      shot1InstMatrixDisposed: false,
+      shot1InstColorDisposed: false,
     };
 
     const sharedConc = pbr.createConcreteMaps('#2c3b47', 2, 1, 101);
@@ -690,6 +692,25 @@ function buildTestStageCode() {
       pillar.castShadow = true;
       pillar.receiveShadow = true;
       scene.add(pillar);
+
+      const instGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+      const instMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.5 });
+      const instMesh = new THREE.InstancedMesh(instGeo, instMat, 3);
+      const dummy = new THREE.Object3D();
+      const instCol = new THREE.Color('#38bdf8');
+      for (let i = 0; i < 3; i++) {
+        dummy.position.set(-1.6 + i * 0.4, 0.09, -1.4);
+        dummy.updateMatrix();
+        instMesh.setMatrixAt(i, dummy.matrix);
+        instMesh.setColorAt(i, instCol);
+      }
+      instMesh.instanceMatrix.needsUpdate = true;
+      if (instMesh.instanceColor) instMesh.instanceColor.needsUpdate = true;
+      instMesh.instanceMatrix.addEventListener('dispose', () => { window.__test3dFlags.shot1InstMatrixDisposed = true; });
+      if (instMesh.instanceColor) {
+        instMesh.instanceColor.addEventListener('dispose', () => { window.__test3dFlags.shot1InstColorDisposed = true; });
+      }
+      scene.add(instMesh);
 
       const hemi = new THREE.HemisphereLight('#7dd3fc', '#0d1b28', 0.85);
       const dir = new THREE.DirectionalLight('#ffe4b5', 1.75);
@@ -825,16 +846,32 @@ export async function testRenderer3DAndIntegration(browser) {
   const badReport = checkScene(badPropScene, path.join(ROOT, 'tests/dummy-3d-scene.json'));
   assert.ok(badReport.errors.length >= 1, 'checkScene must reject unknown props3d[].kind');
 
-  // qa.py compute_static_gaps check on the 5.0s orbit shot
+  // qa.py compute_static_gaps check on a 6.0s orbit 3D shot WITHOUT an interpolating HUD masking it
+  const orbit6sScene = {
+    mode: '3d',
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    shots: [
+      {
+        start: 0,
+        end: 6.0,
+        bg: { set: '__test_stage', time: 'night' },
+        cam: { mode: 'orbit', radius: 6, speed: 0.4 },
+        els: [],
+      },
+    ],
+  };
   const qaJson = execFileSync(
     'python3',
     [
       '-c',
       'import json, sys; sys.path.insert(0, "scripts"); import qa; s = json.loads(sys.stdin.read()); g, v = qa.compute_static_gaps(s); print(json.dumps({"gap": g, "violations": v}))',
     ],
-    { cwd: ROOT, input: JSON.stringify(scene), encoding: 'utf8' }
+    { cwd: ROOT, input: JSON.stringify(orbit6sScene), encoding: 'utf8' }
   );
   const qaRes = JSON.parse(qaJson);
+  assert.strictEqual(qaRes.gap, 0, `qa.py must recognize 6.0s orbit 3D motion without HUD (gap=0), got: ${qaJson}`);
   assert.deepStrictEqual(qaRes.violations, [], `qa.py static-hold check must have 0 violations: ${qaJson}`);
 
   // GPU browser tests
@@ -898,6 +935,67 @@ export async function testRenderer3DAndIntegration(browser) {
         };
       }
 
+      // Test keys mode when a.pos/a.lookAt is an object/Vector3 and b omits pos/lookAt
+      camRig.applyCameraRig(
+        testCam,
+        {
+          mode: 'keys',
+          keys: [
+            { t: 0, pos: { x: 1.5, y: 2.2, z: 4.5 }, lookAt: new THREE.Vector3(0.2, 1.1, -0.5), fov: 44 },
+            { t: 2, fov: 34 },
+          ],
+        },
+        defCam,
+        1.0,
+        2.0
+      );
+      const keysObjOmitOk =
+        testCam.position.toArray().every(Number.isFinite) &&
+        Math.abs(testCam.position.x - 1.5) < 1e-4 &&
+        Math.abs(testCam.position.y - 2.2) < 1e-4 &&
+        Math.abs(testCam.position.z - 4.5) < 1e-4 &&
+        Math.abs(testCam.fov - 39) < 1e-3;
+
+      // Test hero3d pos vs x/y/z merge precedence over setResult.defaultHero
+      let recordedHeroPosA = null;
+      let recordedHeroPosB = null;
+      window.ENGINE.SET_3D.__test_hero_xyz_def = sc => {
+        const light = new THREE.AmbientLight('#ffffff', 0.8);
+        sc.add(light);
+        const initCount = sc.children.length;
+        return {
+          defaultCam: { pos: [0, 2, 6], lookAt: [0, 1, 0], fov: 42 },
+          defaultHero: { x: -1.1, y: 0.5, z: 1.9, pose: 'stand_alert', hold: 'none' },
+          update() {
+            const heroGrp = sc.children[initCount];
+            if (heroGrp) recordedHeroPosA = heroGrp.position.toArray();
+          },
+        };
+      };
+      window.ENGINE.SET_3D.__test_hero_pos_def = sc => {
+        const light = new THREE.AmbientLight('#ffffff', 0.8);
+        sc.add(light);
+        const initCount = sc.children.length;
+        return {
+          defaultCam: { pos: [0, 2, 6], lookAt: [0, 1, 0], fov: 42 },
+          defaultHero: { pos: [0.25, 7.54, 0.25], pose: 'stand_alert', hold: 'none' },
+          update() {
+            const heroGrp = sc.children[initCount];
+            if (heroGrp) recordedHeroPosB = heroGrp.position.toArray();
+          },
+        };
+      };
+      r3d.render3DShot(
+        { start: 0, end: 1, bg: { set: '__test_hero_xyz_def', time: 'night' }, cam: 'still', hero3d: { pos: [2.2, 0.25, -1.4], expr: 'focused' }, els: [] },
+        0.2,
+        'hero-merge-a'
+      );
+      r3d.render3DShot(
+        { start: 0, end: 1, bg: { set: '__test_hero_pos_def', time: 'night' }, cam: 'still', hero3d: { x: -1.5, z: 0.4, expr: 'focused' }, els: [] },
+        0.2,
+        'hero-merge-b'
+      );
+
       // Test uLetterbox auto-zeroing when cinema_bars is active vs 0.039 when absent
       const shotWithBars = {
         start: 0,
@@ -930,6 +1028,9 @@ export async function testRenderer3DAndIntegration(browser) {
         statsAfterShot2,
         flagsAfterShot2,
         camModeResults,
+        keysObjOmitOk,
+        recordedHeroPosA,
+        recordedHeroPosB,
         lbWithBars,
         lbAuto,
         statsAfterDisposeAll,
@@ -947,6 +1048,8 @@ export async function testRenderer3DAndIntegration(browser) {
     assert.strictEqual(res.flagsAfterShot2.shot1GeoDisposed, true, 'Non-shared Shot 1 geometry must be disposed on shot switch');
     assert.strictEqual(res.flagsAfterShot2.shot1MatDisposed, true, 'Non-shared Shot 1 material must be disposed on shot switch');
     assert.strictEqual(res.flagsAfterShot2.shot1LightDisposed, true, 'Shot 1 directional light must be disposed on shot switch');
+    assert.strictEqual(res.flagsAfterShot2.shot1InstMatrixDisposed, true, 'Shot 1 InstancedMesh instanceMatrix must be disposed on shot switch');
+    assert.strictEqual(res.flagsAfterShot2.shot1InstColorDisposed, true, 'Shot 1 InstancedMesh instanceColor must be disposed on shot switch');
     assert.strictEqual(res.flagsAfterShot2.sharedTexDisposed, false, 'Shared PBR textures MUST NOT be disposed on shot switch');
 
     assert.strictEqual(res.pin02.visible, true, 'center_mark pin must be visible');
@@ -960,6 +1063,9 @@ export async function testRenderer3DAndIntegration(browser) {
       assert.strictEqual(st.finite, true, `Camera mode ${m} must produce finite coordinates`);
       if (m !== 'still') assert.strictEqual(st.moved, true, `Camera mode ${m} must move between t=0.2 and t=1.4`);
     }
+    assert.strictEqual(res.keysObjOmitOk, true, 'keys mode must not produce NaN when a.pos/a.lookAt is object/Vector3 and b omits pos/lookAt');
+    assert.deepStrictEqual(res.recordedHeroPosA, [2.2, 0.25, -1.4], 'sh.hero3d.pos must not be clobbered by defaultHero.x/y/z');
+    assert.deepStrictEqual(res.recordedHeroPosB, [-1.5, 0, 0.4], 'sh.hero3d x/z must clear inherited defaultHero.pos');
 
     assert.strictEqual(res.lbWithBars, 0, 'uLetterbox must auto-zero when cinema_bars overlay is active');
     assert.ok(Math.abs(res.lbAuto - 0.039) < 1e-4, `uLetterbox must apply default 0.039 when cinema_bars is absent (got ${res.lbAuto})`);
@@ -998,6 +1104,40 @@ export async function testRenderer3DAndIntegration(browser) {
     await swBrowser.close();
   }
 
+  // Mixed 3D -> 2D shot transition must clear window.ENGINE._project3D on 2D path
+  const mixedScene = {
+    width: 640,
+    height: 360,
+    fps: 30,
+    theme: 'night',
+    shots: [
+      { start: 0, end: 1.0, mode: '3d', bg: { time: 'night' }, cam: 'still', els: [] },
+      {
+        start: 1.0,
+        end: 2.0,
+        bg: { time: 'night' },
+        cam: 'still',
+        els: [{ type: 'callout', pin3d: [0, 1, 0], ax: 220, ay: 180, bx: 120, by: 120, title: '2D', text: 'Fallback' }],
+      },
+    ],
+  };
+  const mixedPage = await openEngine(browser, mixedScene);
+  try {
+    const mixedRes = await mixedPage.evaluate(async () => {
+      await window.render(0.2);
+      const projAfter3D = typeof window.ENGINE._project3D === 'function';
+      await window.render(1.2);
+      const projAfter2D = window.ENGINE._project3D;
+      window.ENGINE.renderer3d.disposeAll3D();
+      return { projAfter3D, projAfter2D };
+    });
+    assert.strictEqual(mixedRes.projAfter3D, true, '3D shot must set window.ENGINE._project3D');
+    assert.strictEqual(mixedRes.projAfter2D, null, 'Mixed 3D -> 2D shot must clear window.ENGINE._project3D to null');
+    mixedPage.checkError();
+  } finally {
+    await mixedPage.close();
+  }
+
   // CLI render.mjs --stills --gpu off integration check
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aav-t3-stills-'));
   try {
@@ -1030,6 +1170,33 @@ export async function testRenderer3DAndIntegration(browser) {
     });
     const jpgPath = path.join(outDir, 't_0.5.jpg');
     assert.ok(fs.existsSync(jpgPath) && fs.statSync(jpgPath).size > 3000, 'render.mjs --stills must write non-empty 3D still JPEG');
+
+    // Shot-level sh.mode === '3d' (no top-level scene.mode) with GPU auto in render.mjs --stills
+    const shot3dScenePath = path.join(tmpDir, 'shot3d-scene.json');
+    const shot3dOutDir = path.join(tmpDir, 'stills-shot3d');
+    const shot3dScene = {
+      width: 640,
+      height: 360,
+      fps: 30,
+      theme: 'night',
+      shots: [
+        {
+          start: 0,
+          end: 1.5,
+          mode: '3d',
+          bg: { set: '__fallback_shot3d', time: 'night' },
+          cam: { mode: 'orbit', radius: 5, speed: 0.4 },
+          els: [],
+        },
+      ],
+    };
+    fs.writeFileSync(shot3dScenePath, JSON.stringify(shot3dScene));
+    execFileSync('node', ['scripts/render.mjs', shot3dScenePath, path.join(tmpDir, 'shot3d.mp4'), '--stills', '0.5', '--dir', shot3dOutDir], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
+    const shot3dJpg = path.join(shot3dOutDir, 't_0.5.jpg');
+    assert.ok(fs.existsSync(shot3dJpg) && fs.statSync(shot3dJpg).size > 2000, 'render.mjs --stills must render shot-level sh.mode===3d cleanly');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -1053,7 +1220,7 @@ export async function testFlagshipSets3D(browser) {
       {
         start: 0,
         end: 2.5,
-        bg: { set: 'corridor_blackout', time: 'night', rain: true, lightning: true },
+        bg: { set: 'corridor_blackout', time: 'night', rain: true, lightning: true, seed: 'ep01' },
         cam: 'still',
         els: [
           {
@@ -1061,7 +1228,11 @@ export async function testFlagshipSets3D(browser) {
             day: 3,
             time: '22:15',
             location: 'CHUNG CƯ TẦNG 14 · MẤT ĐIỆN',
-            stats: { water: 34, battery: 18, stamina: 72 },
+            stats: [
+              { label: 'NƯỚC', val: 34, tone: 'cyan' },
+              { label: 'PIN ĐÈN', val: 18, tone: 'red' },
+              { label: 'THỂ LỰC', val: 72, tone: 'green' },
+            ],
           },
         ],
       },
@@ -1190,8 +1361,32 @@ export async function testFlagshipSets3D(browser) {
       directCut?.dispose?.();
       tmpScene.clear();
 
+      // Verify non-numeric string bg.seed ('ep01') builds finite geometry/particles with zero NaN across all 3 Task 4 sets
+      const stringSeedFinite = {};
+      for (const sName of ['corridor_blackout', 'rooftop_storm', 'cutaway_3d']) {
+        const sc = new THREE.Scene();
+        const built = sets[sName](sc, { time: 'night', rain: true, seed: 'ep01' }, {});
+        built?.update?.(0.5, 0.5);
+        let allFinite = true;
+        sc.traverse(obj => {
+          const posAttr = obj.geometry?.getAttribute?.('position');
+          if (posAttr) {
+            for (let i = 0; i < posAttr.count * posAttr.itemSize; i++) {
+              if (!Number.isFinite(posAttr.array[i])) {
+                allFinite = false;
+                break;
+              }
+            }
+          }
+        });
+        stringSeedFinite[sName] = allFinite;
+        built?.dispose?.();
+        sc.clear();
+      }
+
       return {
         registered,
+        stringSeedFinite,
         corr: {
           mean: corr0.mean,
           variance: corr0.variance,
@@ -1221,6 +1416,7 @@ export async function testFlagshipSets3D(browser) {
 
     for (const n of ['corridor_blackout', 'rooftop_storm', 'cutaway_3d']) {
       assert.strictEqual(res.registered?.[n], true, `SET_3D.${n} must be registered`);
+      assert.strictEqual(res.stringSeedFinite?.[n], true, `SET_3D.${n} with string seed 'ep01' must produce finite positions (no NaN)`);
     }
 
     assert.strictEqual(res.corr.glErr, 0, 'corridor_blackout must produce 0 WebGL errors');
@@ -1293,7 +1489,11 @@ export async function testAll7Sets3D(browser) {
             day: 3,
             time: '22:40',
             location: 'HẦM XE B2 · NGẬP NƯỚC',
-            stats: { water: 40, battery: 15, stamina: 68 },
+            stats: [
+              { label: 'NƯỚC', val: 40, tone: 'cyan' },
+              { label: 'PIN ĐÈN', val: 15, tone: 'red' },
+              { label: 'THỂ LỰC', val: 68, tone: 'green' },
+            ],
           },
         ],
       },
