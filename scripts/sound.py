@@ -27,7 +27,7 @@ import tempfile
 import wave
 
 import numpy as np
-from scipy.signal import butter, sosfilt
+from scipy.signal import butter, sosfilt, sosfiltfilt
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KENNEY_DIR = os.path.join(ROOT, 'assets', 'sfx', 'kenney')
@@ -474,10 +474,12 @@ def apply_silence_drops(bed: np.ndarray, shots: list) -> np.ndarray:
 
 
 def apply_voice_carve_eq(bed: np.ndarray, carve_db: float = -4.5) -> np.ndarray:
-    """Carve 230–1450 Hz by -4.5 dB on the music bed so Adam's voice stays clear."""
-    if bed.shape[0] < 32:
+    """Carve 230–1450 Hz by -4.5 dB on the music bed using zero-phase sosfiltfilt."""
+    if bed.shape[0] <= 64:
         return bed
-    band = bandpass(bed, 230.0, 1450.0, order=2)
+    nyq = SR * 0.5
+    sos = butter(2, [230.0 / nyq, 1450.0 / nyq], btype='bandpass', output='sos')
+    band = sosfiltfilt(sos, bed, axis=0).astype(np.float32)
     atten = 1.0 - db_to_lin(carve_db)
     return (bed - atten * band).astype(np.float32)
 
@@ -739,6 +741,8 @@ def parse_float_safe(val, fallback: float) -> float:
 
 def master_to_lufs(raw_wav: str, out_wav: str, target_lufs: float = -14.0, max_tp: float = -1.0) -> tuple[float, float]:
     """Two-pass FFmpeg EBU R128 loudnorm mastering targeting -14 LUFS and TP <= -1.0 dBTP."""
+    out_dir = os.path.dirname(os.path.abspath(out_wav))
+    os.makedirs(out_dir, exist_ok=True)
     m1 = measure_loudnorm(raw_wav)
     in_i = parse_float_safe(m1.get('input_i'), -99.0)
     in_tp = parse_float_safe(m1.get('input_tp'), -99.0)
@@ -777,7 +781,7 @@ def master_to_lufs(raw_wav: str, out_wav: str, target_lufs: float = -14.0, max_t
         if (-15.0 <= final_i <= -13.0) and (final_tp <= max_tp):
             break
         trim_db = max(-18.0, min(18.0, target_lufs - final_i))
-        with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as tf:
+        with tempfile.NamedTemporaryFile(suffix='.wav', dir=out_dir, delete=False) as tf:
             tmp_trim = tf.name
         try:
             # Apply exact gain trim + brickwall limiter at -1.5 dBFS to keep true peak <= -1.0 dBTP

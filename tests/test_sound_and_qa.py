@@ -440,6 +440,92 @@ class TestSoundAndQA(unittest.TestCase):
             self.assertIn('máu me', found_terms)
             self.assertIn('tự tử', found_terms)
 
+    def test_voice_carve_eq_zero_phase_attenuates_inband_without_edge_boost(self):
+        import numpy as np
+
+        sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+        try:
+            import sound as sound_mod
+        finally:
+            sys.path.pop(0)
+
+        sr = sound_mod.SR
+        dur = 2.0
+        n = int(sr * dur)
+        t = np.arange(n, dtype=np.float32) / sr
+        mid_a, mid_b = int(sr * 0.25), int(sr * 1.75)
+
+        def measure_gain_db(freq_hz):
+            sig = np.sin(2.0 * math.pi * freq_hz * t).astype(np.float32)
+            stereo = np.stack([sig, sig], axis=1)
+            out = sound_mod.apply_voice_carve_eq(stereo, carve_db=-4.5)
+            in_rms = sound_mod.safe_rms(stereo[mid_a:mid_b])
+            out_rms = sound_mod.safe_rms(out[mid_a:mid_b])
+            return 20.0 * math.log10(out_rms / in_rms)
+
+        # In-band ~600 Hz must be cleanly cut by ~3.5–5.0 dB
+        g_inband = measure_gain_db(600.0)
+        self.assertGreaterEqual(g_inband, -5.0, f'600 Hz over-attenuated: {g_inband:.2f} dB')
+        self.assertLessEqual(g_inband, -3.5, f'600 Hz under-attenuated: {g_inband:.2f} dB')
+
+        # Band-edge and near-band tones must NEVER boost above 0 dB
+        for f_hz in (180.0, 230.0, 1450.0, 1800.0):
+            g_edge = measure_gain_db(f_hz)
+            self.assertLessEqual(g_edge, 0.05, f'Unexpected boost at {f_hz} Hz: {g_edge:.2f} dB')
+
+        # Short-buffer guard must never raise ValueError
+        tiny = np.zeros((32, 2), dtype=np.float32)
+        out_tiny = sound_mod.apply_voice_carve_eq(tiny, carve_db=-4.5)
+        self.assertEqual(out_tiny.shape, tiny.shape)
+
+    def test_master_to_lufs_refinement_uses_out_dir_same_filesystem(self):
+        from unittest import mock
+
+        sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+        try:
+            import sound as sound_mod
+        finally:
+            sys.path.pop(0)
+
+        with tempfile.TemporaryDirectory() as td:
+            raw_wav = os.path.join(td, 'raw.wav')
+            write_synthetic_voice_wav(raw_wav, duration_s=3.0, sr=24000)
+            custom_out_dir = os.path.join(td, 'nested_custom_out')
+            out_wav = os.path.join(custom_out_dir, 'mix.wav')
+
+            real_ntf = tempfile.NamedTemporaryFile
+            real_measure = sound_mod.measure_loudnorm
+            seen_dirs = []
+            measure_calls = {'n': 0}
+
+            def tracking_ntf(*args, **kwargs):
+                seen_dirs.append(kwargs.get('dir'))
+                return real_ntf(*args, **kwargs)
+
+            def forced_refine_measure(path):
+                measure_calls['n'] += 1
+                res = real_measure(path)
+                # Force call #2 (post-pass2 check) outside [-15, -13] so refinement loop executes
+                if measure_calls['n'] == 2:
+                    res = dict(res)
+                    res['input_i'] = '-18.00'
+                return res
+
+            with mock.patch.object(sound_mod.tempfile, 'NamedTemporaryFile', side_effect=tracking_ntf), \
+                 mock.patch.object(sound_mod, 'measure_loudnorm', side_effect=forced_refine_measure):
+                lufs, tp = sound_mod.master_to_lufs(raw_wav, out_wav, target_lufs=-14.0, max_tp=-1.0)
+
+            self.assertTrue(os.path.isfile(out_wav), 'out_wav was not written')
+            self.assertGreaterEqual(len(seen_dirs), 1, 'Expected refinement loop to create temp file')
+            for d in seen_dirs:
+                self.assertEqual(
+                    os.path.abspath(d or ''),
+                    os.path.abspath(custom_out_dir),
+                    f'Temp file dir {d!r} must match out_wav dir {custom_out_dir!r}',
+                )
+            self.assertTrue(math.isfinite(lufs))
+            self.assertTrue(math.isfinite(tp))
+
     def test_no_forbidden_references_in_sound_and_qa(self):
         forbidden = ['gocnhinkhac', 'Sổ Tay Kẻ Khờ', 'Thanh Bình', 'Noir']
         for path in (SOUND_PY, QA_PY):
