@@ -188,7 +188,10 @@ function drawShotAtmosphere(sh, t, tl, hasBgSet) {
       b.spread ?? 0.34,
       tl,
       b.alpha ?? 0.32,
-      b.color || null
+      b.color || null,
+      (b.splash !== undefined || b.lensStreak !== undefined)
+        ? { splash: b.splash, lensStreak: b.lensStreak }
+        : undefined
     );
   }
   if (atmo.dust) {
@@ -206,6 +209,9 @@ function drawShotAtmosphere(sh, t, tl, hasBgSet) {
   }
   if (atmo.rain) {
     const r = atmo.rain === true ? {} : atmo.rain;
+    const rainOpts = r.splashes && typeof r.splashes === 'object' && r.splashes.y != null
+      ? { ...r, splashes: { ...r.splashes, y: r.splashes.y * K } }
+      : r;
     drawRain(
       (r.x ?? 0) * K,
       (r.y ?? 0) * K,
@@ -214,7 +220,7 @@ function drawShotAtmosphere(sh, t, tl, hasBgSet) {
       tl,
       r.count ?? 110,
       r.slant ?? -0.22,
-      r
+      rainOpts
     );
   } else if (!hasBgSet && sh.bg && sh.bg.rain) {
     drawRain(0, 0, W, H, tl, 100, -0.22, { seed: sh.bg.set || 'bg-rain' });
@@ -254,9 +260,11 @@ function drawShotAtmosphere(sh, t, tl, hasBgSet) {
 
 function resolveDofBlur(sh, els, tl) {
   if (sh.dof === false) return 0;
+  if (sh.dof === true) return 3.5 * K;
   if (sh.dof && typeof sh.dof.blur === 'number') return clamp(sh.dof.blur, 0, 14) * K;
   const hasActiveCloseup = els.some(e => {
     if (e.type !== 'hero_aovang' || e.pose !== 'closeup_face') return false;
+    if (e.opacity != null && e.opacity <= 0) return false;
     const t0 = e.t0 ?? 0;
     const dur = e.dur ?? Infinity;
     return tl >= t0 && tl <= t0 + dur;
@@ -323,12 +331,11 @@ function renderShot(sh, t) {
   drawShotAtmosphere(sh, t, tl, hasBgSet);
   c.restore();
 
-  // Tùy chọn DOF cận cảnh: làm mờ hậu cảnh (far + mid + atmo) trên buffer riêng bgCanvas
+  // Tùy chọn DOF cận cảnh: làm mờ hậu cảnh (far + mid + atmo) trên buffer riêng bgCanvas; giữ lớp nền đục bên dưới để viền không hở alpha
   if (dofBlur > 0.2) {
     ensureBuffers();
     bgCtx.clearRect(0, 0, W, H);
     bgCtx.drawImage(cv, 0, 0);
-    c.clearRect(0, 0, W, H);
     c.save();
     c.filter = `blur(${dofBlur.toFixed(2)}px)`;
     c.drawImage(bgCanvas, 0, 0);

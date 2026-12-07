@@ -415,7 +415,7 @@ PROP.radio_wave = (e, _t, tl) => {
   const antX = 16;
   const antY = -92;
   for (let i = 0; i < 3; i++) {
-    const phase = (tl * 1.15 + i * 0.33) % 1;
+    const phase = (((tl * 1.15 + i * 0.33) % 1) + 1) % 1;
     const rad = 18 + phase * 95;
     const alpha = clamp((1 - phase) * 0.85, 0, 0.85);
     c.beginPath();

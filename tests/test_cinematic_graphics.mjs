@@ -324,6 +324,16 @@ async function testCinematicAtmosphere(browser) {
       });
       const rainSplashBand = meanLum(0, 900, W, 40);
 
+      // 6b. drawRain with count === 0 skips rain streaks cleanly while running splashes
+      resetFill('#060C12');
+      const splashOnlyBase = meanLum(0, 200, W, 120);
+      atmo.drawRain(0, 0, W, H, 0.35, 0, -0.24, {
+        seed: 'rain-splash-only',
+        splashes: { y: 920, count: 24, color: '#BAE6FD', alpha: 0.75 },
+      });
+      const splashOnlySkyDelta = meanLum(0, 200, W, 120) - splashOnlyBase;
+      const splashOnlyBand = meanLum(0, 900, W, 40);
+
       // 7. drawLightningFlash determinism & flash window
       resetFill('#060C12');
       const darkBeforeFlash = meanLum(0, 0, W, H);
@@ -351,6 +361,8 @@ async function testCinematicAtmosphere(browser) {
         beamSplashLum,
         rainNoSplashBand,
         rainSplashBand,
+        splashOnlySkyDelta,
+        splashOnlyBand,
         flashOn1,
         flashOn2,
         flashOff,
@@ -376,6 +388,14 @@ async function testCinematicAtmosphere(browser) {
     assert.ok(
       res.rainSplashBand > res.rainNoSplashBand + 0.1,
       `drawRain({ splashes: { y: 920 } }) must draw visible splashes near y=920 (${res.rainSplashBand} vs ${res.rainNoSplashBand})`
+    );
+    assert.ok(
+      Math.abs(res.splashOnlySkyDelta) < 1e-6,
+      `drawRain(..., count=0) must draw zero rain streaks in sky band, got delta=${res.splashOnlySkyDelta}`
+    );
+    assert.ok(
+      res.splashOnlyBand > res.rainNoSplashBand + 0.05,
+      `drawRain(..., count=0, splashes) must still draw splashes near y=920 (${res.splashOnlyBand} vs ${res.rainNoSplashBand})`
     );
 
     assert.ok(res.flashOn1 > 0.2, `drawLightningFlash(0.52) must return > 0.2, got ${res.flashOn1}`);
@@ -570,20 +590,45 @@ async function testParallaxAndDOF(browser) {
             { type: 'hero_aovang', x: 540, y: 1200, pose: 'closeup_face', expr: 'focused' },
           ],
         },
-        {
-          start: 4.0,
-          end: 5.0,
-          bg: { time: 'night' },
-          atmo: {
-            godRays: { x0: 220, y0: -40, angle: 0.55, len: 1600, alpha: 0.25 },
-            lightning: { period: 4, phase: 0.5, intensity: 0.45 },
-            embers: { x: 200, y: 600, w: 680, h: 900, count: 36, alpha: 0.85 },
+          {
+            start: 4.0,
+            end: 5.0,
+            bg: { time: 'night' },
+            atmo: {
+              godRays: { x0: 220, y0: -40, angle: 0.55, len: 1600, alpha: 0.25 },
+              lightning: { period: 4, phase: 0.5, intensity: 0.45 },
+              embers: { x: 200, y: 600, w: 680, h: 900, count: 36, alpha: 0.85 },
+            },
+            postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+            els: [],
           },
-          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
-          els: [],
-        },
-      ],
-    };
+          {
+            start: 5.0,
+            end: 6.0,
+            bg: { set: '__test_dof_stripes', time: 'night' },
+            dof: true,
+            postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+            els: [],
+          },
+          {
+            start: 6.0,
+            end: 7.0,
+            bg: { set: '__test_dof_stripes', time: 'night' },
+            postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+            els: [
+              { type: 'hero_aovang', x: 540, y: 1200, pose: 'closeup_face', expr: 'focused', opacity: 0 },
+            ],
+          },
+          {
+            start: 7.0,
+            end: 8.0,
+            bg: { set: 'rooftop_storm', time: 'day', fg: false },
+            dof: { blur: 10 },
+            postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+            els: [],
+          },
+        ],
+      };
 
     const page = await openEngine(browser, scene);
     try {
@@ -643,11 +688,42 @@ async function testParallaxAndDOF(browser) {
           const atmoComp = c.globalCompositeOperation;
           const atmoPng = cv.toDataURL('image/png');
 
+          // sh.dof === true -> 3.5 * K blur without closeup hero
+          window.render(5.5);
+          const dofTrueBgEdge = edgeContrast(60, 120, 160, 160);
+
+          // Hidden closeup_face (opacity: 0) must NOT trigger auto-DOF
+          window.render(6.5);
+          const hiddenHeroBgEdge = edgeContrast(60, 120, 160, 160);
+
+          // DOF border/corner alpha bleed regression on bright rooftop_storm(day) with blur:10, bg.fg:false
+          window.render(7.5);
+          const fullAlphaData = c.getImageData(0, 0, W, H).data;
+          let minBorderAlpha = 255;
+          for (let x = 0; x < W; x++) {
+            minBorderAlpha = Math.min(minBorderAlpha, fullAlphaData[x * 4 + 3]);
+            minBorderAlpha = Math.min(minBorderAlpha, fullAlphaData[((H - 1) * W + x) * 4 + 3]);
+          }
+          for (let y = 0; y < H; y++) {
+            minBorderAlpha = Math.min(minBorderAlpha, fullAlphaData[(y * W) * 4 + 3]);
+            minBorderAlpha = Math.min(minBorderAlpha, fullAlphaData[(y * W + W - 1) * 4 + 3]);
+          }
+          const cornerAlphas = [
+            fullAlphaData[3],
+            fullAlphaData[(W - 1) * 4 + 3],
+            fullAlphaData[((H - 1) * W) * 4 + 3],
+            fullAlphaData[((H - 1) * W + W - 1) * 4 + 3],
+          ];
+
           return {
             autoBgEdge,
             noDofBgEdge,
             autoHeroEdge,
             noDofHeroEdge,
+            dofTrueBgEdge,
+            hiddenHeroBgEdge,
+            minBorderAlpha,
+            cornerAlphas,
             autoFilter,
             autoComp,
             fadeFilter,
@@ -684,6 +760,119 @@ async function testParallaxAndDOF(browser) {
       assert.strictEqual(res.atmoFilter, 'none', 'c.filter must be none after godRays/lightning/embers shot');
       assert.strictEqual(res.atmoComp, 'source-over', 'c.globalCompositeOperation must be source-over after atmo shot');
       assert.ok(res.atmoPngLen > 2000, 'Shot with godRays/lightning/embers must render cleanly');
+      assert.ok(
+        res.dofTrueBgEdge < res.noDofBgEdge * 0.5,
+        `sh.dof: true must blur background (${res.dofTrueBgEdge} vs ${res.noDofBgEdge})`
+      );
+      assert.ok(
+        res.hiddenHeroBgEdge > 30 && Math.abs(res.hiddenHeroBgEdge - res.noDofBgEdge) < 1e-6,
+        `Hidden closeup_face hero (opacity: 0) must not trigger auto-DOF (${res.hiddenHeroBgEdge} vs ${res.noDofBgEdge})`
+      );
+      assert.strictEqual(
+        res.minBorderAlpha,
+        255,
+        `DOF blur on bright rooftop_storm(day) without fg must keep border alpha === 255, got min=${res.minBorderAlpha} corners=${JSON.stringify(res.cornerAlphas)}`
+      );
+
+      page.checkError();
+    } finally {
+      await page.close();
+    }
+  }
+
+  // 3C. drawShotAtmosphere scaling of rain.splashes.y by K and beam { splash, lensStreak } forwarding
+  {
+    const scene = {
+      width: 540,
+      height: 960,
+      fps: 30,
+      theme: 'night',
+      shots: [
+        {
+          start: 0,
+          end: 1.0,
+          bg: { time: 'night' },
+          atmo: {},
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [],
+        },
+        {
+          start: 1.0,
+          end: 2.0,
+          bg: { time: 'night' },
+          atmo: {
+            rain: { count: 0, splashes: { y: 920, count: 26, color: '#BAE6FD', alpha: 0.85 } },
+          },
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [],
+        },
+        {
+          start: 2.0,
+          end: 3.0,
+          bg: { time: 'night' },
+          atmo: {
+            beam: { x0: 120, y0: 960, angle: 0, len: 700, spread: 0.34, alpha: 0.36, color: '#FFE88A', splash: false, lensStreak: true },
+          },
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [],
+        },
+        {
+          start: 3.0,
+          end: 4.0,
+          bg: { time: 'night' },
+          atmo: {
+            beam: { x0: 120, y0: 960, angle: 0, len: 700, spread: 0.34, alpha: 0.36, color: '#FFE88A', splash: true, lensStreak: true },
+          },
+          postfx: { grain: 0, vig: 0, bloom: 0, grade: false },
+          els: [],
+        },
+      ],
+    };
+
+    const page = await openEngine(browser, scene);
+    try {
+      const res = await page.evaluate(() => {
+        const eng = window.ENGINE;
+        const { c, W, K } = eng;
+        const meanLum = (rx, ry, rw, rh) => {
+          const d = c.getImageData(rx, ry, rw, rh).data;
+          let sum = 0;
+          const n = rw * rh;
+          for (let i = 0; i < d.length; i += 4) {
+            sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+          }
+          return sum / Math.max(1, n);
+        };
+
+        window.render(0.35);
+        const baseAt460 = meanLum(0, Math.round(460 - 15), W, 30);
+        const baseAt920 = meanLum(0, Math.round(920 - 15), W, 30);
+
+        window.render(1.35);
+        // K = 0.5 -> splashes.y = 920 * 0.5 = 460
+        const scaledSplashDelta = meanLum(0, Math.round(460 - 15), W, 30) - baseAt460;
+        const unscaledDelta = meanLum(0, Math.round(920 - 15), W, 30) - baseAt920;
+
+        window.render(2.2);
+        const endX = Math.round((120 + 700 * 0.95) * K);
+        const endY = Math.round(960 * K);
+        const beamNoSplashLum = meanLum(endX - 8, endY - 8, 16, 16);
+
+        window.render(3.2);
+        const beamSplashLum = meanLum(endX - 8, endY - 8, 16, 16);
+
+        return { K, scaledSplashDelta, unscaledDelta, beamNoSplashLum, beamSplashLum };
+      });
+
+      assert.strictEqual(res.K, 0.5, 'Half-resolution 540x960 must have K === 0.5');
+      assert.ok(
+        res.scaledSplashDelta > 0.08 && Math.abs(res.unscaledDelta) < 1e-6,
+        `atmo.rain.splashes.y must scale by K (y=460 delta=${res.scaledSplashDelta}, y=920 delta=${res.unscaledDelta})`
+      );
+      assert.ok(
+        res.beamSplashLum > res.beamNoSplashLum + 1.5,
+        `atmo.beam must forward { splash, lensStreak } to drawFlashlightBeam (${res.beamSplashLum} vs ${res.beamNoSplashLum})`
+      );
 
       page.checkError();
     } finally {
@@ -827,6 +1016,15 @@ async function testHeroCinematicLightingAndAnchors(browser) {
       window.render(4.5);
       const dayAnchors = countAnchors(390, 740, 260, 560);
 
+      // 4. PROP.radio_wave negative tl guard (must not throw IndexSizeError in arc())
+      let radioNegTlOk = false;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.translate(540, 960);
+      window.ENGINE.PROP.radio_wave({}, 0, -0.5);
+      radioNegTlOk = true;
+      ctx.restore();
+
       return {
         warmDelta: warmBeamOn - warmBeamOff,
         warmBeamOn,
@@ -836,6 +1034,7 @@ async function testHeroCinematicLightingAndAnchors(browser) {
         cyanDefault,
         nightAnchors,
         dayAnchors,
+        radioNegTlOk,
       };
     });
 
@@ -855,6 +1054,7 @@ async function testHeroCinematicLightingAndAnchors(browser) {
     assert.ok(res.dayAnchors.parka >= 2500, `Day render must retain yellow parka pixels >= 2500, got ${res.dayAnchors.parka}`);
     assert.ok(res.dayAnchors.pack >= 800, `Day render must retain olive backpack pixels >= 800, got ${res.dayAnchors.pack}`);
     assert.ok(res.dayAnchors.roll >= 300, `Day render must retain terracotta bedroll pixels >= 300, got ${res.dayAnchors.roll}`);
+    assert.strictEqual(res.radioNegTlOk, true, 'PROP.radio_wave({}, 0, -0.5) must render cleanly without throwing');
 
     page.checkError();
     console.log(
@@ -1078,6 +1278,60 @@ async function testCinematicSets(browser) {
         window.render(1.1);
         const detB = cv.toDataURL('image/png');
 
+        // Verify rooftop_storm(night, rain: true) renders splashes strictly inside concrete deck floor (zero off-roof splashes right of deckRightX)
+        const checkRooftopSplashClipping = () => {
+          const isPortrait = H > W;
+          const K = eng.K;
+          const deckRightX = isPortrait ? W * 0.92 : W * 0.77;
+          const parapetLeftY = isPortrait ? H * 0.67 : H * 0.665;
+          const parapetRightY = isPortrait ? H * 0.72 : H * 0.73;
+
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, W, H);
+          eng.setWorldTime('night');
+          eng.BG_LAYERS.rooftop_storm.mid({ time: 'night', rain: true }, 0, 0.35);
+
+          // Region right of deckRightX across parapet-to-deck band: only thin slanted streaks allowed, no horizontal splash ellipses
+          const rx = Math.ceil(deckRightX + 8);
+          const rw = W - rx;
+          const ry = Math.floor(parapetLeftY);
+          const rh = Math.ceil(parapetRightY + 80 * K) - ry;
+          const offData = ctx.getImageData(rx, ry, rw, rh).data;
+          let maxHorizontalRun = 0;
+          for (let y = 0; y < rh; y++) {
+            let run = 0;
+            for (let x = 0; x < rw; x++) {
+              const a = offData[(y * rw + x) * 4 + 3];
+              if (a > 20) {
+                run++;
+                if (run > maxHorizontalRun) maxHorizontalRun = run;
+              } else {
+                run = 0;
+              }
+            }
+          }
+
+          // Compare rain: true vs rain: false on the rooftop deck splash strip (below parapetRightY, x < deckRightX - 20)
+          const fy = Math.floor(parapetRightY + 38 * K);
+          const fh = Math.ceil(28 * K);
+          const fw = Math.floor(deckRightX * 0.85);
+          const withRainFloor = ctx.getImageData(0, fy, fw, fh).data.slice();
+          ctx.clearRect(0, 0, W, H);
+          eng.BG_LAYERS.rooftop_storm.mid({ time: 'night', rain: false }, 0, 0.35);
+          const noRainFloor = ctx.getImageData(0, fy, fw, fh).data;
+          let floorSplashDiff = 0;
+          for (let i = 0; i < withRainFloor.length; i += 4) {
+            const d =
+              Math.abs(withRainFloor[i] - noRainFloor[i]) +
+              Math.abs(withRainFloor[i + 1] - noRainFloor[i + 1]) +
+              Math.abs(withRainFloor[i + 2] - noRainFloor[i + 2]);
+            if (d > 24) floorSplashDiff++;
+          }
+
+          return { maxHorizontalRun, floorSplashDiff };
+        };
+        const rooftopSplashCheck = checkRooftopSplashClipping();
+
         return {
           readyAll: true,
           registry,
@@ -1093,6 +1347,7 @@ async function testCinematicSets(browser) {
           panCutaway,
           floodedLeftRightHasDetail,
           deterministic: detA === detB,
+          rooftopSplashCheck,
         };
       }, SURVIVAL_SET_NAMES);
 
@@ -1155,6 +1410,14 @@ async function testCinematicSets(browser) {
         `[${label}] rooftop_storm(day) - corridor_blackout(night) luminance gap must be >= 35, got +${lumGap.toFixed(2)} (${res.rooftop.meanLum.toFixed(1)} vs ${res.corridor.meanLum.toFixed(1)})`
       );
       assert.strictEqual(res.deterministic, true, `[${label}] Upgraded 3-layer set render must be byte-identical`);
+      assert.ok(
+        res.rooftopSplashCheck.maxHorizontalRun <= 6,
+        `[${label}] rooftop_storm(night, rain:true) must have zero horizontal splashes right of deckRightX (maxHorizontalRun=${res.rooftopSplashCheck.maxHorizontalRun})`
+      );
+      assert.ok(
+        res.rooftopSplashCheck.floorSplashDiff > 40,
+        `[${label}] rooftop_storm(night, rain:true) must render visible splashes on concrete deck floor below parapetRightY (diff=${res.rooftopSplashCheck.floorSplashDiff}px)`
+      );
       assert.strictEqual(consoleErrors.length, 0, `[${label}] Set render console errors: ${consoleErrors.join('; ')}`);
 
       page.checkError();

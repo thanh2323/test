@@ -717,7 +717,7 @@ def generate_catalog(out_path: str) -> dict:
     )
     draw.text(
         (W_PAGE - M, fy + FOOTER_H // 2),
-        f'Phase 1A Verified · {W_PAGE}×{H_PAGE}px · 0 Browser Lint Issues',
+        f'Cinematic Graphic Novel Verified · {W_PAGE}×{H_PAGE}px · 0 Browser Lint Issues',
         font=f_foot,
         fill=TEAL,
         anchor='rm',

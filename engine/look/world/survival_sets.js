@@ -1514,11 +1514,27 @@ const ROOFTOP_LAYER = {
     drawRooftopInoxTank(W * 0.045, parapetLeftY - tankH * 1.48, tankW, tankH, time, ink, true);
 
     if (bg.rain) {
+      const rainAlpha = isDay ? 0.65 : 0.9;
       drawRain(-OVX, -OVY, W + OVX * 2, H + OVY * 2, tl, 110, -0.24, {
         seed: 'rooftop-rain',
-        alpha: isDay ? 0.65 : 0.9,
-        splashes: { y: parapetLeftY + 60 * K, count: 26, alpha: 0.56 },
+        alpha: rainAlpha,
       });
+
+      // Giữ hạt nước bắn trong phạm vi mặt sàn bê tông sân thượng (dưới bờ tường parapet, không tràn qua deckRightX)
+      c.save();
+      c.beginPath();
+      c.moveTo(-OVX, parapetLeftY + 20 * K);
+      c.lineTo(deckRightX, parapetRightY + 26 * K);
+      c.lineTo(deckRightX, H + OVY);
+      c.lineTo(-OVX, H + OVY);
+      c.closePath();
+      c.clip();
+      drawRain(-OVX, -OVY, deckRightX + OVX, H + OVY * 2, tl, 0, -0.24, {
+        seed: 'rooftop-rain-splashes',
+        alpha: rainAlpha,
+        splashes: { y: parapetRightY + 54 * K, count: 26, alpha: 0.56 },
+      });
+      c.restore();
     }
   },
 
