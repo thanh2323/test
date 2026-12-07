@@ -969,37 +969,6 @@ async function testCinematicSets(browser) {
           return { diff, maxDelta, total: imgA.length / 4 };
         };
 
-        // Measure fg: true vs fg: false on corridor_blackout (night) and rooftop_storm (day)
-        const measureFgEffect = (setName, time, rain) => {
-          sh.bg = { set: setName, time, rain, fg: true };
-          window.render(1.0);
-          const fullOn = regionStats(0, 0, W, H);
-          const leftOn = ctx.getImageData(0, Math.round(H * 0.25), Math.round(W * 0.08), Math.round(H * 0.5)).data.slice();
-          const rightOn = ctx.getImageData(Math.round(W * 0.92), Math.round(H * 0.25), Math.round(W * 0.08), Math.round(H * 0.5)).data.slice();
-          const centerOn = ctx.getImageData(Math.round(W * 0.22), Math.round(H * 0.22), Math.round(W * 0.56), Math.round(H * 0.56)).data.slice();
-
-          sh.bg = { set: setName, time, rain, fg: false };
-          window.render(1.0);
-          const leftOff = ctx.getImageData(0, Math.round(H * 0.25), Math.round(W * 0.08), Math.round(H * 0.5)).data.slice();
-          const rightOff = ctx.getImageData(Math.round(W * 0.92), Math.round(H * 0.25), Math.round(W * 0.08), Math.round(H * 0.5)).data.slice();
-          const centerOff = ctx.getImageData(Math.round(W * 0.22), Math.round(H * 0.22), Math.round(W * 0.56), Math.round(H * 0.56)).data.slice();
-
-          const leftDiff = diffPixels(leftOn, leftOff);
-          const rightDiff = diffPixels(rightOn, rightOff);
-          const centerDiff = diffPixels(centerOn, centerOff);
-          return {
-            meanLum: fullOn.mean,
-            variance: fullOn.variance,
-            edgeDiff: leftDiff.diff + rightDiff.diff,
-            centerDiff: centerDiff.diff,
-          };
-        };
-
-        const corridor = measureFgEffect('corridor_blackout', 'night', true);
-        const rooftop = measureFgEffect('rooftop_storm', 'day', false);
-
-        // Verify direct BG_SET fallback invocation respects fg: true vs fg: false and renders all 7 sets cleanly
-        const directStats = {};
         const defaultTime = {
           corridor_blackout: 'night',
           basement_b2: 'night',
@@ -1009,6 +978,58 @@ async function testCinematicSets(browser) {
           forest_camp: 'dusk',
           cutaway_plan: 'night',
         };
+        const fgEnabledSets = setNames.filter(n => n !== 'cutaway_plan');
+
+        // Measure fg: true vs fg: false via window.render (BG_LAYERS) across ALL 6 fg-enabled sets
+        const measureFgEffect = (setName, time, rain, viaDirect = false) => {
+          const sampleBands = () => ({
+            full: regionStats(0, 0, W, H),
+            left: ctx.getImageData(0, Math.round(H * 0.25), Math.round(W * 0.08), Math.round(H * 0.5)).data.slice(),
+            right: ctx.getImageData(Math.round(W * 0.92), Math.round(H * 0.25), Math.round(W * 0.08), Math.round(H * 0.5)).data.slice(),
+            center: ctx.getImageData(Math.round(W * 0.22), Math.round(H * 0.22), Math.round(W * 0.56), Math.round(H * 0.56)).data.slice(),
+          });
+          const drawMode = fgFlag => {
+            if (viaDirect) {
+              ctx.setTransform(1, 0, 0, 1, 0, 0);
+              ctx.clearRect(0, 0, W, H);
+              eng.setWorldTime(time);
+              eng.BG_SET[setName]({ time, rain, fg: fgFlag }, 1.0, 1.0);
+            } else {
+              sh.cam = 'still';
+              sh.bg = { set: setName, time, rain, fg: fgFlag };
+              window.render(1.0);
+            }
+          };
+
+          drawMode(true);
+          const on = sampleBands();
+          drawMode(false);
+          const off = sampleBands();
+
+          const leftDiff = diffPixels(on.left, off.left);
+          const rightDiff = diffPixels(on.right, off.right);
+          const centerDiff = diffPixels(on.center, off.center);
+          return {
+            meanLum: on.full.mean,
+            variance: on.full.variance,
+            edgeDiff: leftDiff.diff + rightDiff.diff,
+            centerDiff: centerDiff.diff,
+          };
+        };
+
+        const fgMetrics = {};
+        const directFgMetrics = {};
+        for (const name of fgEnabledSets) {
+          const tMode = defaultTime[name] || 'night';
+          const useRain = name === 'corridor_blackout' || name === 'flooded_street';
+          fgMetrics[name] = measureFgEffect(name, tMode, useRain, false);
+          directFgMetrics[name] = measureFgEffect(name, tMode, useRain, true);
+        }
+        const corridor = fgMetrics.corridor_blackout;
+        const rooftop = fgMetrics.rooftop_storm;
+
+        // Verify direct BG_SET invocation renders all 7 sets cleanly
+        const directStats = {};
         for (const name of setNames) {
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.clearRect(0, 0, W, H);
@@ -1017,7 +1038,40 @@ async function testCinematicSets(browser) {
           directStats[name] = regionStats(0, 0, W, H);
         }
 
+        // Verify camera pan overscan (cam.x = +70 / -70, zoom = 1) exposes zero bare edges on upgraded sets
+        const checkPanOverscan = (setName, time, rain, fgFlag = false) => {
+          const results = {};
+          for (const camX of [-70, 70]) {
+            sh.cam = { mode: 'still', x: camX, y: 0 };
+            sh.bg = { set: setName, time, rain, fg: fgFlag };
+            window.render(1.0);
+            const stripW = Math.round(64 * (W / (H > W ? 1080 : 1920)));
+            const leftEdge = regionStats(0, Math.round(H * 0.36), stripW, Math.round(H * 0.24));
+            const rightEdge = regionStats(W - stripW, Math.round(H * 0.36), stripW, Math.round(H * 0.24));
+            const fullD = ctx.getImageData(0, 0, W, H).data;
+            let transparentPx = 0;
+            for (let i = 3; i < fullD.length; i += 64) {
+              if (fullD[i] < 250) transparentPx++;
+            }
+            results[camX] = { leftEdge, rightEdge, transparentPx };
+          }
+          sh.cam = 'still';
+          return results;
+        };
+
+        const panFlooded = checkPanOverscan('flooded_street', 'day', true, false);
+        const panCorridor = checkPanOverscan('corridor_blackout', 'night', true, true);
+        const panRooftop = checkPanOverscan('rooftop_storm', 'day', false, true);
+        const panCutaway = checkPanOverscan('cutaway_plan', 'night', false, false);
+
+        // Verify outer-edge continuity on flooded_street (house facade variance vs pure sky gradient)
+        // when panning cam.x = +70 and -70 with fg: false (directly testing mid house coverage)
+        const floodedLeftRightHasDetail =
+          panFlooded[-70].leftEdge.variance > 8 &&
+          panFlooded[70].rightEdge.variance > 8;
+
         // Verify deterministic byte-identical render with BG_LAYERS + PostFX
+        sh.cam = 'still';
         sh.bg = { set: 'flooded_street', time: 'dusk', rain: true, fg: true };
         window.render(1.1);
         const detA = cv.toDataURL('image/png');
@@ -1027,9 +1081,17 @@ async function testCinematicSets(browser) {
         return {
           readyAll: true,
           registry,
+          fgEnabledSets,
+          fgMetrics,
+          directFgMetrics,
           corridor,
           rooftop,
           directStats,
+          panFlooded,
+          panCorridor,
+          panRooftop,
+          panCutaway,
+          floodedLeftRightHasDetail,
           deterministic: detA === detB,
         };
       }, SURVIVAL_SET_NAMES);
@@ -1050,25 +1112,37 @@ async function testCinematicSets(browser) {
         assert.ok(res.directStats[name].variance >= 20, `[${label}] Direct BG_SET.${name} rendered flat/blank`);
       }
 
-      // Foreground edge framing vs unobstructed center hero area
-      assert.ok(
-        res.corridor.edgeDiff > 100,
-        `[${label}] corridor_blackout bg.fg: true vs false must differ on outer 8% edges (got ${res.corridor.edgeDiff}px)`
-      );
-      assert.strictEqual(
-        res.corridor.centerDiff,
-        0,
-        `[${label}] corridor_blackout fg must not intrude into center hero region (got ${res.corridor.centerDiff}px)`
-      );
-      assert.ok(
-        res.rooftop.edgeDiff > 100,
-        `[${label}] rooftop_storm bg.fg: true vs false must differ on outer 8% edges (got ${res.rooftop.edgeDiff}px)`
-      );
-      assert.strictEqual(
-        res.rooftop.centerDiff,
-        0,
-        `[${label}] rooftop_storm fg must not intrude into center hero region (got ${res.rooftop.centerDiff}px)`
-      );
+      // Foreground edge framing vs unobstructed center hero area across ALL 6 fg-enabled sets (both BG_LAYERS and direct BG_SET)
+      for (const name of res.fgEnabledSets) {
+        const m = res.fgMetrics[name];
+        assert.ok(
+          m.edgeDiff > 100,
+          `[${label}] ${name} (BG_LAYERS) bg.fg: true vs false must differ on outer 8% edges (got ${m.edgeDiff}px)`
+        );
+        assert.strictEqual(
+          m.centerDiff,
+          0,
+          `[${label}] ${name} (BG_LAYERS) fg must not intrude into center hero region (got ${m.centerDiff}px)`
+        );
+        const dm = res.directFgMetrics[name];
+        assert.ok(
+          dm.edgeDiff > 100,
+          `[${label}] BG_SET.${name} direct call with fg: true vs false must differ on outer 8% edges (got ${dm.edgeDiff}px)`
+        );
+        assert.strictEqual(
+          dm.centerDiff,
+          0,
+          `[${label}] BG_SET.${name} direct call fg must not intrude into center hero region (got ${dm.centerDiff}px)`
+        );
+      }
+
+      // Camera pan overscan coverage (cam.x = -70 / +70)
+      assert.strictEqual(res.floodedLeftRightHasDetail, true, `[${label}] flooded_street outer edges must show houses (not bare far sky) at cam.x = ±70: ${JSON.stringify(res.panFlooded)}`);
+      for (const [setName, pan] of [['flooded_street', res.panFlooded], ['corridor_blackout', res.panCorridor], ['rooftop_storm', res.panRooftop], ['cutaway_plan', res.panCutaway]]) {
+        for (const cx of [-70, 70]) {
+          assert.strictEqual(pan[cx].transparentPx, 0, `[${label}] ${setName} at cam.x=${cx} exposed transparent pixels (${pan[cx].transparentPx})`);
+        }
+      }
 
       // Review Focus #5: no crushed black on night corridor & >= 35 day-night luminance separation
       assert.ok(

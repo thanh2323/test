@@ -40,10 +40,19 @@ function resolveTime(bg) {
 
 function makeCompatSet(layer) {
   return (bg = {}, t = 0, tl = 0, sh = null) => {
-    if (typeof layer.far === 'function') layer.far(bg, t, tl, sh);
-    if (typeof layer.mid === 'function') layer.mid(bg, t, tl, sh);
+    for (const key of ['far', 'mid']) {
+      if (typeof layer[key] === 'function') {
+        c.save();
+        layer[key](bg, t, tl, sh);
+        c.restore();
+      }
+    }
     const useFg = typeof layer.fg === 'function' && ((bg && bg.fg) ?? layer.defaultFg ?? true);
-    if (useFg) layer.fg(bg, t, tl, sh);
+    if (useFg) {
+      c.save();
+      layer.fg(bg, t, tl, sh);
+      c.restore();
+    }
   };
 }
 
@@ -530,14 +539,18 @@ const CORRIDOR_LAYER = {
     c.strokeStyle = ink;
     c.lineWidth = 2.2 * K;
     for (const side of [-1, 1]) {
-      const sx = side < 0 ? 0 : W;
+      const xEdge = side < 0 ? 0 : W;
+      const sx = side < 0 ? -OVX : W + OVX;
       const ex = side < 0 ? bx0 : bx1;
+      const uOut = (sx - xEdge) / (side < 0 ? Math.max(1, ex - xEdge) : Math.min(-1, ex - xEdge));
+      const syTop = lerp(H * 0.07, by0 + 16 * K, uOut);
+      const syBot = lerp(H * 0.095, by0 + 24 * K, uOut);
       c.fillStyle = isDay ? '#563936' : '#311E1D';
       c.beginPath();
-      c.moveTo(sx, H * 0.07);
+      c.moveTo(sx, syTop);
       c.lineTo(ex, by0 + 16 * K);
       c.lineTo(ex, by0 + 24 * K);
-      c.lineTo(sx, H * 0.095);
+      c.lineTo(sx, syBot);
       c.closePath();
       c.fill();
       c.stroke();
@@ -729,7 +742,7 @@ const CORRIDOR_LAYER = {
     c.strokeRect(btnX, btnY, 10 * K, 24 * K);
 
     if (bg.rain === 'heavy') {
-      drawRain(0, 0, W, H, tl, 90, -0.22, { seed: 'corr-heavy', alpha: 0.45 });
+      drawRain(-OVX, -OVY, W + OVX * 2, H + OVY * 2, tl, 90, -0.22, { seed: 'corr-heavy', alpha: 0.45 });
     }
   },
 
@@ -835,7 +848,7 @@ const BASEMENT_LAYER = {
       c.lineWidth = 1.4 * K;
       c.stroke();
     }
-    for (let sx = W * 0.14; sx < W * 0.90; sx += W * 0.22) {
+    for (let sx = -OVX * 0.5; sx < W + OVX * 0.5; sx += W * 0.22) {
       c.fillStyle = '#99372E';
       c.fillRect(sx - 3 * K, H * 0.091, 6 * K, 11 * K);
     }
@@ -955,9 +968,9 @@ const BASEMENT_LAYER = {
     c.fill();
     c.restore();
 
-    drawMist(H * 0.72, H, '#1B3447', 0.26, tl);
+    drawMist(H * 0.72, H + OVY, '#1B3447', 0.26, tl);
     if (bg.rain) {
-      drawRain(0, 0, W, H, tl, 80, -0.15, {
+      drawRain(-OVX, -OVY, W + OVX * 2, H + OVY * 2, tl, 80, -0.15, {
         seed: 'b2-leak',
         alpha: 0.4,
         splashes: { y: H * 0.82, count: 18, alpha: 0.42 },
@@ -1149,8 +1162,18 @@ const SUPERMARKET_LAYER = {
           c.lineWidth = 1.8 * K;
           c.stroke();
 
+          const lx0 = lerp(x0, x1, 0.2);
+          const lx1 = lerp(x0, x1, 0.8);
+          const ly0 = lerp(baseY0, baseY1, 0.2);
+          const ly1 = lerp(baseY0, baseY1, 0.8);
+          c.beginPath();
+          c.moveTo(lx0, ly0 - itemH * 0.68);
+          c.lineTo(lx1, ly1 - itemH * 0.68);
+          c.lineTo(lx1, ly1 - itemH * 0.46);
+          c.lineTo(lx0, ly0 - itemH * 0.46);
+          c.closePath();
           c.fillStyle = rgba('#F8FAFC', 0.24);
-          c.fillRect(lerp(x0, x1, 0.2), Math.min(baseY0, baseY1) - itemH * 0.65, Math.abs(x1 - x0) * 0.6, itemH * 0.2);
+          c.fill();
         }
       }
 
@@ -1203,9 +1226,9 @@ const SUPERMARKET_LAYER = {
       '#7DD3FC',
       0.16
     );
-    drawMist(H * 0.74, H, '#122636', 0.24, tl);
+    drawMist(H * 0.74, H + OVY, '#122636', 0.24, tl);
     if (bg.rain) {
-      drawRain(0, 0, W, H, tl, 65, -0.18, { seed: 'mart-rain', alpha: 0.35 });
+      drawRain(-OVX, -OVY, W + OVX * 2, H + OVY * 2, tl, 65, -0.18, { seed: 'mart-rain', alpha: 0.35 });
     }
   },
 
@@ -1307,11 +1330,12 @@ const ROOFTOP_LAYER = {
 
     const next = rng(hash('rooftop-skyline-vn-v2'));
     const drawCityLayer = (count, minH, maxH, fillCol, winChance, addRoofProps) => {
-      const step = (W + OVX * 0.8) / count;
+      const span = W + OVX * 2;
+      const step = span / count;
       for (let i = 0; i < count; i++) {
         const bw = step * (0.64 + next() * 0.42);
         const bh = (minH + next() * (maxH - minH)) * H;
-        const bx = -OVX * 0.4 + i * step + (next() - 0.5) * step * 0.2;
+        const bx = -OVX + i * step + (next() - 0.5) * step * 0.2;
         const by = horizonY - bh;
         c.fillStyle = fillCol;
         c.fillRect(bx, by, bw, bh + 6);
@@ -1383,7 +1407,7 @@ const ROOFTOP_LAYER = {
     c.lineWidth = 2 * K;
     for (let i = 0; i < 16; i++) {
       const ry = horizonY + (0.04 + next() * 0.34) * (H - horizonY);
-      const rx = W * (0.38 + next() * 0.56) + Math.sin(tl * 0.9 + i) * 10 * K;
+      const rx = lerp(-OVX, W + OVX, next()) + Math.sin(tl * 0.9 + i) * 10 * K;
       const rw = (36 + next() * 90) * K;
       c.beginPath();
       c.moveTo(rx, ry);
@@ -1409,7 +1433,7 @@ const ROOFTOP_LAYER = {
     c.lineWidth = 3 * K;
     const railH = 44 * K;
     const posts = PORTRAIT ? 6 : 8;
-    for (let i = 0; i <= posts; i++) {
+    for (let i = -2; i <= posts; i++) {
       const u = i / posts;
       const px = lerp(0, deckRightX, u);
       const py = lerp(parapetLeftY, parapetRightY, u);
@@ -1418,9 +1442,10 @@ const ROOFTOP_LAYER = {
       c.lineTo(px, py - railH);
       c.stroke();
     }
+    const uLeftOv = -OVX / Math.max(1, deckRightX);
     for (const frac of [0.52, 0.96]) {
       c.beginPath();
-      c.moveTo(-OVX, parapetLeftY - railH * frac);
+      c.moveTo(-OVX, lerp(parapetLeftY, parapetRightY, uLeftOv) - railH * frac);
       c.lineTo(deckRightX, parapetRightY - railH * frac);
       c.stroke();
     }
@@ -1489,7 +1514,7 @@ const ROOFTOP_LAYER = {
     drawRooftopInoxTank(W * 0.045, parapetLeftY - tankH * 1.48, tankW, tankH, time, ink, true);
 
     if (bg.rain) {
-      drawRain(0, 0, W, H, tl, 110, -0.24, {
+      drawRain(-OVX, -OVY, W + OVX * 2, H + OVY * 2, tl, 110, -0.24, {
         seed: 'rooftop-rain',
         alpha: isDay ? 0.65 : 0.9,
         splashes: { y: parapetLeftY + 60 * K, count: 26, alpha: 0.56 },
@@ -1559,12 +1584,12 @@ const FLOODED_LAYER = {
     const horizonY = PORTRAIT ? H * 0.56 : H * 0.58;
     const next = rng(hash('street-far-skyline'));
     c.fillStyle = isDay ? rgba('#4A687A', 0.42) : isDusk ? rgba('#243648', 0.55) : rgba('#112130', 0.72);
-    const cnt = PORTRAIT ? 7 : 12;
-    const step = (W + OVX * 0.6) / cnt;
+    const cnt = PORTRAIT ? 9 : 15;
+    const step = (W + OVX * 2) / cnt;
     for (let i = 0; i < cnt; i++) {
       const bw = step * (0.72 + next() * 0.38);
       const bh = (0.14 + next() * 0.22) * H;
-      c.fillRect(-OVX * 0.3 + i * step, horizonY - bh, bw, bh + 12);
+      c.fillRect(-OVX + i * step, horizonY - bh, bw, bh + 12);
     }
 
     drawGodRays({
@@ -1591,11 +1616,13 @@ const FLOODED_LAYER = {
     const wetPat = getWetFloorPattern(isDay ? 'day' : isDusk ? 'dusk' : 'night');
 
     const drawTubeHouses = (isReflection = false) => {
-      const next = rng(hash('vn-flooded-street-v2'));
+      const mainNext = rng(hash('vn-flooded-street-v2'));
       const houseCount = PORTRAIT ? 5 : 9;
       const hwBase = W / houseCount;
+      const extraSide = Math.ceil(OVX / hwBase) + 1;
 
-      for (let i = 0; i < houseCount; i++) {
+      for (let i = -extraSide; i < houseCount + extraSide; i++) {
+        const next = (i >= 0 && i < houseCount) ? mainNext : rng(hash(`vn-flooded-street-ext:${i}`));
         const hx = i * hwBase - 4;
         const hw = hwBase + 8;
         const hh = (0.28 + next() * 0.24) * H;
@@ -1606,7 +1633,8 @@ const FLOODED_LAYER = {
           : isDusk
             ? ['#33485B', '#405364', '#555050', '#2B3D4D']
             : ['#182A39', '#203344', '#263A4B', '#142330'];
-        c.fillStyle = palette[i % palette.length];
+        const palIdx = ((i % palette.length) + palette.length) % palette.length;
+        c.fillStyle = palette[palIdx];
         c.fillRect(hx, hy, hw, hh + 6);
         if (!isReflection) {
           fillTexturedRect(hx, hy, hw, hh + 6, concPat, 0.16, 'overlay');
@@ -1770,7 +1798,7 @@ const FLOODED_LAYER = {
     for (let i = 0; i < 24; i++) {
       const ry = waterY + (0.06 + rippleNext() * 0.86) * (H - waterY);
       const drift = Math.sin(tl * 1.4 + i * 1.7) * 18 * K;
-      const rx = rippleNext() * W + drift;
+      const rx = lerp(-OVX, W + OVX, rippleNext()) + drift;
       const rw = (40 + rippleNext() * 110) * K;
       c.beginPath();
       c.moveTo(rx, ry);
@@ -1779,7 +1807,7 @@ const FLOODED_LAYER = {
     }
 
     if (bg.rain) {
-      drawRain(0, 0, W, H, tl, 125, -0.24, {
+      drawRain(-OVX, -OVY, W + OVX * 2, H + OVY * 2, tl, 125, -0.24, {
         seed: 'flood-rain',
         alpha: 0.85,
         splashes: { y: waterY + 34 * K, count: 30, alpha: 0.56 },
@@ -1932,10 +1960,11 @@ const FOREST_LAYER = {
     };
 
     const treeCount = PORTRAIT ? 12 : 18;
-    for (let i = 0; i < treeCount; i++) {
-      const fx = (i + 0.3 + next() * 0.4) / treeCount;
+    for (let i = -3; i < treeCount + 3; i++) {
+      const treeRng = (i >= 0 && i < treeCount) ? next : rng(hash(`forest-trees-ext:${i}`));
+      const fx = (i + 0.3 + treeRng() * 0.4) / treeCount;
       if (fx > 0.35 && fx < 0.65) continue;
-      const th = (0.26 + next() * 0.26) * H;
+      const th = (0.26 + treeRng() * 0.26) * H;
       const tx = W * fx;
       const warmDir = Math.abs(fx - 0.46) < 0.20 ? (tx < fireX ? 1 : -1) : 0;
       drawPine(tx, groundY + 14 * K, th, isDay ? '#1E3C47' : '#0B1822', warmDir);
@@ -2048,6 +2077,7 @@ const FOREST_LAYER = {
       c.ellipse(fireX + s * 14 * K, fireY + 8 * K, 8 * K, 5 * K, 0, 0, TAU);
       c.fill();
     }
+    c.save();
     c.strokeStyle = '#3B2518';
     c.lineWidth = 8.5 * K;
     c.lineCap = 'round';
@@ -2055,6 +2085,7 @@ const FOREST_LAYER = {
     c.moveTo(fireX - 30 * K, fireY + 4 * K); c.lineTo(fireX + 28 * K, fireY - 4 * K);
     c.moveTo(fireX - 24 * K, fireY - 5 * K); c.lineTo(fireX + 32 * K, fireY + 5 * K);
     c.stroke();
+    c.restore();
 
     c.beginPath();
     c.moveTo(fireX - 22 * K, fireY);
@@ -2092,9 +2123,9 @@ const FOREST_LAYER = {
       seed: 'camp-embers',
     });
 
-    drawMist(groundY - 40 * K, H, isDay ? '#9CC0CC' : '#264357', isDay ? 0.22 : 0.28, tl);
+    drawMist(groundY - 40 * K, H + OVY, isDay ? '#9CC0CC' : '#264357', isDay ? 0.22 : 0.28, tl);
     if (bg.rain) {
-      drawRain(0, 0, W, H, tl, 100, -0.20, { seed: 'forest-rain', alpha: 0.72 });
+      drawRain(-OVX, -OVY, W + OVX * 2, H + OVY * 2, tl, 100, -0.20, { seed: 'forest-rain', alpha: 0.72 });
     }
   },
 
@@ -2162,25 +2193,29 @@ const CUTAWAY_LAYER = {
     c.fillRect(-OVX, -OVY, W + OVX * 2, H + OVY * 2);
 
     const sub = 16 * K;
+    const subX0 = -Math.ceil(OVX / sub) * sub;
+    const subY0 = -Math.ceil(OVY / sub) * sub;
     c.strokeStyle = rgba('#7DD3FC', isDay ? 0.05 : 0.03);
     c.lineWidth = 1 * K;
     c.beginPath();
-    for (let gx = -OVX; gx <= W + OVX; gx += sub) {
+    for (let gx = subX0; gx <= W + OVX; gx += sub) {
       c.moveTo(gx, -OVY); c.lineTo(gx, H + OVY);
     }
-    for (let gy = -OVY; gy <= H + OVY; gy += sub) {
+    for (let gy = subY0; gy <= H + OVY; gy += sub) {
       c.moveTo(-OVX, gy); c.lineTo(W + OVX, gy);
     }
     c.stroke();
 
     const grid = 48 * K;
+    const gridX0 = -Math.ceil(OVX / grid) * grid;
+    const gridY0 = -Math.ceil(OVY / grid) * grid;
     c.strokeStyle = rgba('#7DD3FC', isDay ? 0.15 : 0.09);
     c.lineWidth = 1.2 * K;
     c.beginPath();
-    for (let gx = 0; gx <= W + OVX; gx += grid) {
+    for (let gx = gridX0; gx <= W + OVX; gx += grid) {
       c.moveTo(gx, -OVY); c.lineTo(gx, H + OVY);
     }
-    for (let gy = 0; gy <= H + OVY; gy += grid) {
+    for (let gy = gridY0; gy <= H + OVY; gy += grid) {
       c.moveTo(-OVX, gy); c.lineTo(W + OVX, gy);
     }
     c.stroke();
@@ -2312,7 +2347,7 @@ const CUTAWAY_LAYER = {
     c.strokeRect(bx, by, bw, bh);
 
     if (bg.rain) {
-      drawRain(0, 0, W, H, tl, 75, -0.20, { seed: 'cutaway-rain', alpha: 0.4 });
+      drawRain(-OVX, -OVY, W + OVX * 2, H + OVY * 2, tl, 75, -0.20, { seed: 'cutaway-rain', alpha: 0.4 });
     }
   },
 };
