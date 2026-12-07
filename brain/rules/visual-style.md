@@ -1,25 +1,29 @@
 > Dùng khi: thiết kế mỹ thuật, viết `direction.md`, `props.js`, `build.py` hoặc chỉnh `engine/`.
 
-# Luật Mỹ Thuật: Atmospheric Graphic Survival (Hybrid 1+3 · Cinematic Graphic Novel)
+# Luật Mỹ Thuật: 3D Stylized Cinema (16:9 Long-form · Three.js WebGL2)
 
-- **Ảnh tham chiếu chuẩn:** Cảnh Đêm `docs/superpowers/specs/ref/hybrid-1-3-dem.png`; Cảnh Ban ngày `docs/superpowers/specs/ref/hybrid-1-3-ngay.png`.
+- **Ảnh & Video kiểm chuẩn 3D:** `brand/visual-lab/cinema-3d-catalog.jpg`, `brand/visual-lab/thumb-16x9-mau.jpg`, `brand/visual-lab/demo-3d-motion.mp4`.
 
-## 1. Nhân vật thương hiệu Anh Áo Vàng (`hero_aovang.js`)
-- **Tỷ lệ & Nét:** Nhân vật 2D cel-shaded ~5,5–6 đầu; nét viền comic tối `#091017` (`4–5px` đường bao ngoài, `2,5–3,5px` chi tiết mặt/nếp gấp ở chuẩn 1920px theo hệ số `K`); tô 2–3 mảng sáng–trung–tối tách bạch; mặt 3/4 rõ mắt/chân mày/mồ hôi ở cả toàn cảnh lẫn cận cảnh.
-- **Ba mỏ neo IP bất biến:** Parka vàng nghệ `#E5A319` / `#FFD562`, balo xanh rêu `#2D4034`, cuộn thảm cam đất `#C8502C`.
-- **Viền sáng ngược & Ánh sáng phản xạ động (`rimColor`, `e.light`):** Viền rim `2,5–3px` bám nguồn sáng cảnh; `hero_aovang.js` tự suy dẫn ánh sáng hắt mặt trước theo `bg.time` và đèn pin, có thể tinh chỉnh qua `e.light: { bounceColor, bounceStrength, ambientTint, shadowDir }`.
+## 1. Nhân vật 3D Anh Áo Vàng (`engine/3d/hero_aovang_3d.js`)
+- **Hình khối Stylized Vinyl Cinema & 3 mỏ neo IP bất biến:**
+  - Áo khoác parka vàng nghệ `#E5A319` / `#FFD562` (cổ đứng có dây rút, nẹp khóa kéo, túi ngực & túi hông), ống tay `TubeGeometry` liền khối bằng parallel transport không xoắn mép, cổ tay bo chun khớp ngón nắm đạo cụ.
+  - Balo sinh tồn xanh rêu `#2D4034` có 4 dải MOLLE, móc carabiner kim loại và bi-đông bên hông; cuộn thảm cam đất `#C8502C` họa tiết xoắn ốc gắn đỉnh balo.
+  - Khuôn mặt stylized `512×512` cached (chỉ vẽ lại khi đổi biểu cảm hoặc chớp mắt `blinkAt`) kèm sống mũi điêu khắc, chân mày 3D và giọt mồ hôi vật lý (`sweat` / `shock`).
 - **Bộ diễn xuất chuẩn:**
-  - *6 tư thế (`pose`):* `stand_alert`, `walk_move`, `crouch_hide`, `act_use`, `closeup_face`, `wide_silhouette`.
-  - *6 biểu cảm (`expr`):* `focused`, `tense`, `sweat`, `shock`, `relieved`, `determined` (+ chớp mắt tự nhiên & `actionAt`).
-  - *Vật cầm tay (`held`):* `flashlight`, `radio`, `water`, `tool`, `map`, `none`.
+  - *6 tư thế (`pose`):* `stand_alert`, `walk_move`, `crouch_hide`, `act_use`, `lookout_radio`, `closeup_face`.
+  - *6 biểu cảm (`expr`):* `focused`, `tense`, `sweat`, `shock`, `relieved`, `determined` (+ `actionAt`).
+  - *6 vật cầm tay (`hold`):* `flashlight` (kèm `SpotLight` đổ bóng + nón volumetric + hạt bụi 3D), `radio`, `water`, `tool`, `map`, `none`.
+  - *Lưu ý ghi đè vị trí:* Khi tùy chỉnh `hero3d` trên các set có `defaultHero`, luôn khai báo tường minh cả `x, y, z` cùng `pos`.
 
-## 2. Thế giới ánh sáng, Khí quyển & Độ sâu (`bg.time`, `sh.atmo`, `sh.dof`)
-- **Đêm / Bão (`night`):** Nền xanh đá phiến sâu `#060C12` → `#223B4D`, rim `#7DD3FC`, luồng đèn pin vàng ấm `#FFE88A` có hạt bụi & halation, đèn EXIT `#2DD4BF`, cảnh báo `#EF4444`, mưa xiên & phản chiếu sàn ướt.
-- **Ban ngày / Chiều (`day` | `dusk`):** Bầu trời *Firewatch* `#234B6E` → `#4B869E` → `#F7D294`, rim `#FFE099`, chi tiết bản địa VN (bồn Inox, ban công chung cư, mái tôn, đường ngập).
-- **Nét nền hòa màu & Parallax 3 lớp (`BG_LAYERS`, `bg.fg`):** Kiến trúc hậu/trung cảnh dùng nét hòa màu theo tông cảnh (`ARCHITECTURAL_INKS`) để giữ mực `#091017` làm nổi nhân vật; tách 3 mặt phẳng chuyển động (`far` `0.48×`, `mid` `1.0×`, `fg` `1.32×`) kèm vân bề mặt procedural (`textures.js`) và bóng tiếp xúc mềm AO. Đặt `bg.fg: false` để tắt lớp tiền cảnh ở từng shot.
-- **Tự động xóa phông cận cảnh (`sh.dof`):** Khi shot có `hero_aovang` tư thế `closeup_face` đang hiện, `render.js` tự làm mờ hậu cảnh + lớp khí quyển (`3.5 * K` px), giữ nhân vật & HUD sắc nét; ghi đè bằng `sh.dof: false` hoặc `sh.dof: { blur: 0..14 }`.
-- **Trợ lực khí quyển & Hậu kỳ (`sh.atmo`, `postfx`):** Hỗ trợ `atmo.godRays` (tia nắng/trăng), `atmo.lightning` (chớp sét đồng bộ), `atmo.embers` (tàn lửa/bào tử bay), `drawHalation` và split-toning phim (`postfx.grade`, tắt bằng `grade: false`). Giữ `grain <= 0.045` (trần `0.05`) và `vig <= 0.52`.
+## 2. Pipeline WebGL2, Ánh sáng 2 Thế giới & Máy quay 3D
+- **Kết xuất (`engine/3d/renderer3d.js`):** Khai báo `"mode": "3d"` ở root scene (hoặc từng shot). Chạy theo mô hình *Build-Once-Per-Shot, Animate-Per-Frame*, chia sẻ kết cấu PBR procedural (`pbr_textures.js`, `userData.shared = true`), chuỗi hậu kỳ `RenderPass → GTAOPass → UnrealBloomPass (threshold >= 1.12) → CinemaGradeShader → OutputPass`.
+- **Ánh sáng 2 thế giới:**
+  - *Đêm / Bão (`night`):* Nền đá phiến sâu `#060C12` → `#223B4D`, rim bão `#7DD3FC`, đèn pin vàng ấm `#FFE88A`, đèn EXIT `#2DD4BF`, cảnh báo `#EF4444`, mưa 3D, sấm chớp tất định (`deterministicLightning`) và sàn ướt phản chiếu.
+  - *Ban ngày / Chiều (`day` | `dusk`):* Vòm trời *Firewatch 3D* (`#234B6E` → `#4B869E` → `#F7D294`), rim nắng `#FFE099`, tia sáng volumetric (`godRays`) và chi tiết bản địa VN.
+- **7 chế độ máy quay (`camera_rig.js`):** `still`, `over_shoulder_push`, `dolly`, `orbit`, `handheld_tense`, `low_angle_hero`, `keys`.
+- **Giới hạn hậu kỳ bất biến:** `grain <= 0.045` (trần `0.05`), `vig <= 0.52`, `letterbox: 0.039` (hoặc tắt `letterbox: 0` khi dùng `cinema_bars` `42px` / xuất Avatar & Thumbnail).
 
-## 3. Kho bối cảnh & HUD kính mờ
-- **7 set trong `survival_sets.js`:** Đêm/trong nhà (`corridor_blackout`, `basement_b2`, `supermarket_dark`), Ngày/ngoài trời (`rooftop_storm`, `flooded_street`, `forest_camp`), Chiến thuật (`cutaway_plan`). Tập có đạo cụ riêng bổ sung qua `videos/<tập>/props.js`.
-- **HUD kính mờ:** Nền `rgba(7,14,22,0.76)`, viền mảnh có thanh nhấn vàng `#F4B41A` bên trái, thanh chỉ số bo góc phát sáng nhẹ.
+## 3. Kho 7 Bối cảnh 3D VN, Đạo cụ 3D & Overlay 16:9
+- **7 bối cảnh trong `engine/3d/sets/`:** `corridor_blackout`, `rooftop_storm`, `cutaway_3d` (mặt cắt chung cư kiểu *Fern* 4 tầng + hầm B2 + tuyến A/B phát sáng), `basement_b2`, `supermarket_dark`, `flooded_street`, `forest_camp`.
+- **12 đạo cụ `PROP_3D.*` (`props_3d.js`):** `inox_tank_3d`, `rain_tarp_3d`, `water_jugs_3d`, `ac_unit_3d`, `fire_cabinet_3d`, `apartment_door_vn`, `car_3d`, `street_pole_vn`, `campfire_3d`, `tent_3d`, `danger_shadow_3d`, `survival_crate_3d`.
+- **HUD kính mờ & Chú thích `pin3d` (`16:9`):** Nền `rgba(7,14,22,0.78)` có thanh nhấn `#F4B41A`; `callout` hỗ trợ `pinName` / `pin3d` tự chiếu tọa độ 3D (`_project3D`) bám theo chuyển động máy quay; `choice_ab` nằm gọn trên dải `cinema_bars` `42px`.

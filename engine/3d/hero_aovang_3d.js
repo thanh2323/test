@@ -422,7 +422,7 @@ function createContinuousSleeveRig(tSegs, rSegs, mat, cuffMat, skinMat, sideSign
 
   // Cổ tay bo chun + bàn tay khớp ngón nắm được vật dụng
   const wristPivot = new THREE.Group();
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.047, 0.045, 16), cuffMat);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.051, 0.046, 16), cuffMat);
   cuff.rotation.x = Math.PI * 0.5;
   cuff.position.z = -0.01;
   wristPivot.add(cuff);
@@ -660,11 +660,11 @@ export function createHero3D(opts = {}) {
     eyelet.position.set(sx * 0.048, 0.535, 0.112);
     const cord = makeTubeMesh([
       new THREE.Vector3(sx * 0.048, 0.535, 0.116),
-      new THREE.Vector3(sx * 0.056, 0.455, 0.148),
-      new THREE.Vector3(sx * 0.052, 0.375, 0.166),
+      new THREE.Vector3(sx * 0.054, 0.470, 0.166),
+      new THREE.Vector3(sx * 0.052, 0.375, 0.178),
     ], 0.0045, 8, 6, strapMat);
     const aglet = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.018, 8), metalMat);
-    aglet.position.set(sx * 0.052, 0.368, 0.167);
+    aglet.position.set(sx * 0.052, 0.368, 0.179);
     torsoPivot.add(eyelet, cord, aglet);
 
     // Túi ngực & túi hông có nắp đổ bóng
@@ -750,22 +750,23 @@ export function createHero3D(opts = {}) {
   for (const sx of [-1, 1]) {
     const shStrap = makeTubeMesh([
       new THREE.Vector3(sx * 0.115, 0.45, -0.10),
-      new THREE.Vector3(sx * 0.135, 0.518, 0.02),
-      new THREE.Vector3(sx * 0.125, 0.375, 0.174),
-      new THREE.Vector3(sx * 0.132, 0.220, 0.172),
-      new THREE.Vector3(sx * 0.182, 0.105, 0.140),
-      new THREE.Vector3(sx * 0.218, 0.065, 0.0),
-      new THREE.Vector3(sx * 0.172, 0.050, -0.115),
-    ], 0.015, 22, 8, strapMat);
+      new THREE.Vector3(sx * 0.135, 0.525, 0.025),
+      new THREE.Vector3(sx * 0.132, 0.470, 0.146),
+      new THREE.Vector3(sx * 0.126, 0.375, 0.184),
+      new THREE.Vector3(sx * 0.134, 0.220, 0.182),
+      new THREE.Vector3(sx * 0.194, 0.105, 0.144),
+      new THREE.Vector3(sx * 0.228, 0.065, 0.0),
+      new THREE.Vector3(sx * 0.178, 0.050, -0.115),
+    ], 0.015, 24, 8, strapMat);
     torsoPivot.add(shStrap);
   }
   const sternumStrap = makeTubeMesh([
-    new THREE.Vector3(-0.125, 0.325, 0.178),
-    new THREE.Vector3(0, 0.325, 0.189),
-    new THREE.Vector3(0.125, 0.325, 0.178),
+    new THREE.Vector3(-0.126, 0.325, 0.186),
+    new THREE.Vector3(0, 0.325, 0.196),
+    new THREE.Vector3(0.126, 0.325, 0.186),
   ], 0.0095, 10, 6, strapMat);
   const sternumClip = new THREE.Mesh(makeBeveledBox(0.040, 0.028, 0.016, 0.003, 1), metalMat);
-  sternumClip.position.set(0, 0.325, 0.192);
+  sternumClip.position.set(0, 0.325, 0.198);
   torsoPivot.add(sternumStrap, sternumClip);
 
   // Cuộn thảm cam đất (#C8502C) có rãnh xốp & đầu xoắn ốc gắn đỉnh balo

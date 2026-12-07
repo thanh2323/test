@@ -14,7 +14,7 @@ Tự sinh bằng `python3 scripts/brain_index.py`, đừng sửa tay.
 | `brain/rules/invariants.md` | kiểm tra ranh giới bất biến trước khi thiết kế tính năng, viết kịch bản hay xuất bản video. | 1.8 |
 | `brain/rules/long-storytelling.md` | lên cấu trúc, viết kịch bản và chia hồi cho Video dài 16:9 (6–12 phút). | 2.0 |
 | `brain/rules/shorts-storytelling.md` | lên ý tưởng, viết kịch bản và dàn cảnh cho video Shorts 9:16 (45–70 giây). | 1.9 |
-| `brain/rules/visual-style.md` | thiết kế mỹ thuật, viết `direction.md`, `props.js`, `build.py` hoặc chỉnh `engine/`. | 3.7 |
+| `brain/rules/visual-style.md` | thiết kế mỹ thuật, viết `direction.md`, `props.js`, `build.py` hoặc chỉnh `engine/`. | 3.8 |
 
 ## Quy trình từng bước
 
@@ -43,8 +43,8 @@ Tự sinh bằng `python3 scripts/brain_index.py`, đừng sửa tay.
 
 | File | Dùng khi | KB |
 |---|---|---|
-| `brain/decisions.md` | kiểm tra các quyết định kiến trúc, thương hiệu và kỹ thuật đã được chủ dự án chốt. | 1.9 |
-| `brain/roadmap.md` | xem tiến độ tổng thể các giai đoạn xây dựng và mở rộng kênh Anh Áo Vàng Sinh Tồn. | 1.6 |
+| `brain/decisions.md` | kiểm tra các quyết định kiến trúc, thương hiệu và kỹ thuật đã được chủ dự án chốt. | 2.2 |
+| `brain/roadmap.md` | xem tiến độ tổng thể các giai đoạn xây dựng và mở rộng kênh Anh Áo Vàng Sinh Tồn. | 2.1 |
 
 ## Không tự nạp (tầng 3, chỉ mở đúng mục cần)
 
