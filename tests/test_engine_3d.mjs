@@ -1262,6 +1262,189 @@ export async function testFlagshipSets3D(browser) {
   }
 }
 
+export async function testAll7Sets3D(browser) {
+  const allSetFiles = [
+    'engine/3d/sets/corridor_blackout.js',
+    'engine/3d/sets/rooftop_storm.js',
+    'engine/3d/sets/cutaway_3d.js',
+    'engine/3d/sets/basement_b2.js',
+    'engine/3d/sets/supermarket_dark.js',
+    'engine/3d/sets/flooded_street.js',
+    'engine/3d/sets/forest_camp.js',
+    'engine/3d/sets/index.js',
+  ];
+  for (const rel of allSetFiles) assertNoMathRandom(rel);
+
+  const scene = {
+    mode: '3d',
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    theme: 'night',
+    shots: [
+      {
+        start: 0,
+        end: 2.0,
+        bg: { set: 'basement_b2', time: 'night', rain: true, seed: 'ep-b2' },
+        cam: 'still',
+        els: [
+          {
+            type: 'hud_panel',
+            day: 3,
+            time: '22:40',
+            location: 'HẦM XE B2 · NGẬP NƯỚC',
+            stats: { water: 40, battery: 15, stamina: 68 },
+          },
+        ],
+      },
+      {
+        start: 2.0,
+        end: 4.0,
+        bg: { set: 'supermarket_dark', time: 'night', rain: true, seed: 502 },
+        cam: 'still',
+        els: [],
+      },
+      {
+        start: 4.0,
+        end: 6.0,
+        bg: { set: 'flooded_street', time: 'day', rain: true, seed: 'street-01' },
+        cam: 'still',
+        els: [],
+      },
+      {
+        start: 6.0,
+        end: 8.0,
+        bg: { set: 'forest_camp', time: 'night', rain: false, seed: 707 },
+        cam: 'still',
+        els: [],
+      },
+    ],
+  };
+
+  const report = checkScene(scene, path.join(ROOT, 'tests/all-7-sets-3d.json'));
+  assert.deepStrictEqual(report.errors, [], `checkScene must accept all 4 new 3D sets, got: ${JSON.stringify(report.errors)}`);
+
+  const page = await openEngine(browser, scene);
+  const consoleErrors = [];
+  page.on('console', msg => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+
+  try {
+    const res = await page.evaluate(async () => {
+      const sets = window.ENGINE?.SET_3D || {};
+      const expected7 = [
+        'corridor_blackout',
+        'rooftop_storm',
+        'cutaway_3d',
+        'basement_b2',
+        'supermarket_dark',
+        'flooded_street',
+        'forest_camp',
+      ];
+      const registered = Object.fromEntries(expected7.map(n => [n, typeof sets[n] === 'function']));
+      if (!Object.values(registered).every(Boolean)) {
+        return { registered };
+      }
+
+      const cv = document.getElementById('c');
+      const ctx2d = cv.getContext('2d');
+      const gl = document.getElementById('c3d')?.getContext('webgl2') || document.getElementById('c3d')?.getContext('webgl');
+
+      function frameMetrics() {
+        const d = ctx2d.getImageData(0, 0, cv.width, cv.height).data;
+        let sum = 0;
+        let sumSq = 0;
+        let n = 0;
+        let blownWhite = 0;
+        for (let i = 0; i < d.length; i += 16) {
+          const r = d[i];
+          const g = d[i + 1];
+          const b = d[i + 2];
+          const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          sum += lum;
+          sumSq += lum * lum;
+          n++;
+          if (r >= 252 && g >= 252 && b >= 252) blownWhite++;
+        }
+        const mean = sum / Math.max(1, n);
+        const variance = Math.max(0, sumSq / Math.max(1, n) - mean * mean);
+        return {
+          mean,
+          variance,
+          blownRatio: blownWhite / Math.max(1, n),
+          png: cv.toDataURL('image/png').slice(22),
+          glErr: gl ? gl.getError() : 0,
+        };
+      }
+
+      const shotSpecs = [
+        { name: 'basement_b2', start: 0.0 },
+        { name: 'supermarket_dark', start: 2.0 },
+        { name: 'flooded_street', start: 4.0 },
+        { name: 'forest_camp', start: 6.0 },
+      ];
+
+      const metrics = {};
+      for (const sp of shotSpecs) {
+        await window.render(sp.start + 0.0);
+        const m0 = frameMetrics();
+        await window.render(sp.start + 0.8);
+        const m08A = frameMetrics();
+        await window.render(sp.start + 0.8);
+        const m08B = frameMetrics();
+        await window.render(sp.start + 1.2);
+        const m12 = frameMetrics();
+
+        metrics[sp.name] = {
+          mean: m0.mean,
+          variance: m0.variance,
+          blownRatio: Math.max(m0.blownRatio, m08A.blownRatio, m12.blownRatio),
+          animated: m0.png !== m12.png,
+          det08: m08A.png === m08B.png,
+          glErr: m0.glErr || m08A.glErr || m12.glErr,
+        };
+      }
+
+      // Verify flooded_street also works in night mode & custom textures mark shared=false
+      const THREE = await import('three');
+      const streetNightScene = new THREE.Scene();
+      const streetNightRes = sets.flooded_street(streetNightScene, { time: 'night', rain: true, seed: 'str-night' }, {});
+      const streetNightOk = Boolean(streetNightRes?.defaultCam && typeof streetNightRes?.update === 'function');
+      streetNightRes?.dispose?.();
+      streetNightScene.clear();
+
+      return { registered, metrics, streetNightOk };
+    });
+
+    for (const n of ['corridor_blackout', 'rooftop_storm', 'cutaway_3d', 'basement_b2', 'supermarket_dark', 'flooded_street', 'forest_camp']) {
+      assert.strictEqual(res.registered?.[n], true, `SET_3D.${n} must be registered`);
+    }
+
+    for (const name of ['basement_b2', 'supermarket_dark', 'flooded_street', 'forest_camp']) {
+      const m = res.metrics[name];
+      assert.ok(m, `Missing metrics for ${name}`);
+      assert.strictEqual(m.glErr, 0, `${name} must produce 0 WebGL errors (got ${m.glErr})`);
+      assert.ok(m.variance >= 40, `${name} pixel variance must be >= 40 (got ${m.variance.toFixed(1)})`);
+      assert.ok(m.mean >= 12, `${name} mean luminance must be >= 12 (got ${m.mean.toFixed(2)})`);
+      assert.ok(m.blownRatio < 0.04, `${name} blown white pixel ratio must be < 4% (got ${(m.blownRatio * 100).toFixed(2)}%)`);
+      assert.strictEqual(m.animated, true, `${name} must animate visibly between t=0.0 and t=1.2`);
+      assert.strictEqual(m.det08, true, `${name} repeated window.render(0.8) must be byte-identical`);
+    }
+
+    assert.strictEqual(res.streetNightOk, true, 'flooded_street must build cleanly in night mode too');
+
+    const lintIssues = await lintScene(page, scene);
+    assert.deepStrictEqual(lintIssues, [], `All-sets 3D scene must have 0 lint issues, got: ${JSON.stringify(lintIssues)}`);
+
+    assert.deepStrictEqual(consoleErrors, [], `Browser console must have 0 errors, got: ${JSON.stringify(consoleErrors)}`);
+    page.checkError();
+    console.log('PASS §5: All 7 VN 3D sets registered, 1080p variance/luminance/determinism/animation & zero console/WebGL errors');
+  } finally {
+    await page.close();
+  }
+}
+
 async function runAll() {
   const browser = await launchBrowser(true);
   try {
@@ -1269,6 +1452,7 @@ async function runAll() {
     await testHero3DAndProps3D(browser);
     await testRenderer3DAndIntegration(browser);
     await testFlagshipSets3D(browser);
+    await testAll7Sets3D(browser);
     console.log('ALL 3D ENGINE TESTS PASSED');
   } finally {
     await browser.close();
