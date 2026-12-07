@@ -42,7 +42,7 @@ export function clearPbrCache() {
 }
 
 function makeTileableNoiseGrid(gridN, seed) {
-  const rand = rng(hash('pbr_grid', gridN, seed));
+  const rand = rng(hash(`pbr_grid:${gridN}:${seed}`));
   const g = new Float32Array(gridN * gridN);
   for (let i = 0; i < g.length; i++) g[i] = rand();
   return (u, v) => {
@@ -109,8 +109,8 @@ export function createConcreteMaps(baseHex = '#2c3b47', repeatX = 2, repeatY = 1
   return cached(`concrete:${baseHex}:${repeatX}:${repeatY}:${seed}`, () => {
     const S = 512;
     const [br, bg, bb] = hexToRgb(baseHex);
-    const octs = [4, 8, 16, 32, 64].map((g, i) => makeTileableNoiseGrid(g, hash('conc', seed, i)));
-    const streakOcts = [12, 24].map((g, i) => makeTileableNoiseGrid(g, hash('conc_streak', seed, i)));
+    const octs = [4, 8, 16, 32, 64].map((g, i) => makeTileableNoiseGrid(g, hash(`conc:${seed}:${i}`)));
+    const streakOcts = [12, 24].map((g, i) => makeTileableNoiseGrid(g, hash(`conc_streak:${seed}:${i}`)));
 
     const { cv: cAlb, ctx: a } = makeCanvas(S, S);
     const { cv: cBmp, ctx: b } = makeCanvas(S, S);
@@ -170,9 +170,9 @@ export function createWetTileMaps(repeatX = 3, repeatY = 9, seed = 202) {
     const S = 512;
     const grid = 4;
     const step = S / grid;
-    const rand = rng(hash('wet_tile', seed));
-    const tileNoise = [8, 16, 32].map((g, i) => makeTileableNoiseGrid(g, hash('wt_t', seed, i)));
-    const puddleNoise = [3, 6, 12].map((g, i) => makeTileableNoiseGrid(g, hash('wt_p', seed, i)));
+    const rand = rng(hash(`wet_tile:${seed}`));
+    const tileNoise = [8, 16, 32].map((g, i) => makeTileableNoiseGrid(g, hash(`wt_t:${seed}:${i}`)));
+    const puddleNoise = [3, 6, 12].map((g, i) => makeTileableNoiseGrid(g, hash(`wt_p:${seed}:${i}`)));
 
     const tileShades = [];
     for (let i = 0; i < grid * grid; i++) tileShades.push(0.88 + rand() * 0.24);
@@ -237,7 +237,7 @@ export function createWetTileMaps(repeatX = 3, repeatY = 9, seed = 202) {
 export function createBrushedMetalMaps(baseHex = '#9eb0be', repeatX = 2, repeatY = 1, seed = 303) {
   return cached(`brushed:${baseHex}:${repeatX}:${repeatY}:${seed}`, () => {
     const S = 512;
-    const rand = rng(hash('brushed', seed));
+    const rand = rng(hash(`brushed:${seed}`));
     const { cv: cAlb, ctx: a } = makeCanvas(S, S);
     const { cv: cRgh, ctx: r } = makeCanvas(S, S);
 
@@ -294,7 +294,7 @@ export function createCorrugatedMetalMaps(baseHex = '#4c5c6b', repeatX = 2, repe
   return cached(`corrugated:${baseHex}:${repeatX}:${repeatY}:${seed}`, () => {
     const S = 512;
     const [br, bg, bb] = hexToRgb(baseHex);
-    const rustOcts = [6, 12, 24].map((g, i) => makeTileableNoiseGrid(g, hash('corr_rust', seed, i)));
+    const rustOcts = [6, 12, 24].map((g, i) => makeTileableNoiseGrid(g, hash(`corr_rust:${seed}:${i}`)));
     const { cv: cAlb, ctx: a } = makeCanvas(S, S);
     const { cv: cBmp, ctx: b } = makeCanvas(S, S);
     const { cv: cRgh, ctx: r } = makeCanvas(S, S);
@@ -363,7 +363,7 @@ export function createHazardStripeMap(repeatX = 4, repeatY = 1) {
       ctx.closePath();
       ctx.fill();
     }
-    const rand = rng(hash('hazard_scuff', 1));
+    const rand = rng(hash('hazard_scuff:1'));
     ctx.fillStyle = 'rgba(9,16,23,0.22)';
     for (let i = 0; i < 90; i++) {
       ctx.fillRect(rand() * S, rand() * S, 4 + rand() * 18, 1 + rand() * 3);
@@ -376,7 +376,7 @@ export function createHazardStripeMap(repeatX = 4, repeatY = 1) {
 export function createCityFacadeMaps(seed = 505, litChance = 0.22, repeatX = 1, repeatY = 1) {
   return cached(`facade:${seed}:${litChance}:${repeatX}:${repeatY}`, () => {
     const S = 512;
-    const rand = rng(hash('city_facade', seed));
+    const rand = rng(hash(`city_facade:${seed}`));
     const { cv: cAlb, ctx: a } = makeCanvas(S, S);
     const { cv: cEm, ctx: e } = makeCanvas(S, S);
 
@@ -421,7 +421,7 @@ export function createCityFacadeMaps(seed = 505, litChance = 0.22, repeatX = 1, 
 export function createRainGlassMaps(seed = 606) {
   return cached(`rainGlass:${seed}`, () => {
     const S = 512;
-    const rand = rng(hash('rain_glass', seed));
+    const rand = rng(hash(`rain_glass:${seed}`));
     const { cv, ctx } = makeCanvas(S, S);
     ctx.fillStyle = '#404040';
     ctx.fillRect(0, 0, S, S);
@@ -498,7 +498,7 @@ export function createStencilTexture(mainText = '14', subText = 'KHU B · THOÁT
       ctx.fillText(String(subText), 34, 272);
     }
 
-    const rand = rng(hash('stencil_wear', seed));
+    const rand = rng(hash(`stencil_wear:${seed}`));
     ctx.globalCompositeOperation = 'destination-out';
     for (let i = 0; i < 85; i++) {
       ctx.fillStyle = `rgba(0,0,0,${0.18 + rand() * 0.40})`;
@@ -517,7 +517,7 @@ export function createBulletinBoardTexture(seed = 808) {
   return cached(`bulletin:${seed}`, () => {
     const W = 512;
     const H = 384;
-    const rand = rng(hash('bulletin', seed));
+    const rand = rng(hash(`bulletin:${seed}`));
     const { cv, ctx } = makeCanvas(W, H);
 
     // Khung nhôm & nền nỉ xám xanh
@@ -584,8 +584,8 @@ export function createBulletinBoardTexture(seed = 808) {
 export function createWoodBarkMaps(seed = 909) {
   return cached(`bark:${seed}`, () => {
     const S = 512;
-    const ridgeOcts = [6, 12, 24, 48].map((g, i) => makeTileableNoiseGrid(g, hash('bark_r', seed, i)));
-    const mossOcts = [4, 8].map((g, i) => makeTileableNoiseGrid(g, hash('bark_m', seed, i)));
+    const ridgeOcts = [6, 12, 24, 48].map((g, i) => makeTileableNoiseGrid(g, hash(`bark_r:${seed}:${i}`)));
+    const mossOcts = [4, 8].map((g, i) => makeTileableNoiseGrid(g, hash(`bark_m:${seed}:${i}`)));
 
     const { cv: cAlb, ctx: a } = makeCanvas(S, S);
     const { cv: cBmp, ctx: b } = makeCanvas(S, S);

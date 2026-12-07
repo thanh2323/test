@@ -136,6 +136,22 @@ export async function testPbrAndFx(browser) {
       const concreteAfterClear = pbr.createConcreteMaps('#2c3b47', 2, 1, 101);
       const cacheResetOk = concreteAfterClear.map !== concreteA.map;
 
+      // Verify seed sensitivity on PBR texture generators
+      function texPixelSignature(tex) {
+        const img = tex.image;
+        const ctx2d = img.getContext('2d');
+        const data = ctx2d.getImageData(0, 0, img.width, img.height).data;
+        const sample = [];
+        for (let i = 0; i < data.length; i += 257) sample.push(data[i]);
+        return sample;
+      }
+      const concreteSeedAlt = pbr.createConcreteMaps('#2c3b47', 2, 1, 102);
+      const facadeSeedAlt = pbr.createCityFacadeMaps(506, 0.25, 2, 3);
+      const wetTileSeedAlt = pbr.createWetTileMaps(3, 9, 203);
+      const concreteSeedDiff = JSON.stringify(texPixelSignature(concreteAfterClear.map)) !== JSON.stringify(texPixelSignature(concreteSeedAlt.map));
+      const facadeSeedDiff = JSON.stringify(texPixelSignature(facadeA.emissiveMap)) !== JSON.stringify(texPixelSignature(facadeSeedAlt.emissiveMap));
+      const wetTileSeedDiff = JSON.stringify(texPixelSignature(wetTileA.roughnessMap)) !== JSON.stringify(texPixelSignature(wetTileSeedAlt.roughnessMap));
+
       // Test materials_and_fx.js
       const cone = fx.createVolumetricConeMesh(6, 1.5, '#ffe599', 0.24);
       const fireSky = fx.createFirewatchSkyDome(new THREE.Vector3(0.6, 0.2, -0.7));
@@ -145,13 +161,18 @@ export async function testPbrAndFx(browser) {
       const shaderFrag = fx.CinemaGradeShader?.fragmentShader || '';
 
       const rain = fx.create3DRainSystem({ xMin: -5, xMax: 5, yMin: 0, yMax: 6, zMin: -5, zMax: 5 }, 120, 111, '#9ed8f5', 0.4);
+      const rainAlt = fx.create3DRainSystem({ xMin: -5, xMax: 5, yMin: 0, yMax: 6, zMin: -5, zMax: 5 }, 120, 112, '#9ed8f5', 0.4);
       const dust = fx.create3DDustMotes(new THREE.Vector3(0, 1.2, 1), new THREE.Vector3(0.5, 1.1, -4), 0.25, 100, 222, '#ffeeb8');
+      const dustAlt = fx.create3DDustMotes(new THREE.Vector3(0, 1.2, 1), new THREE.Vector3(0.5, 1.1, -4), 0.25, 100, 223, '#ffeeb8');
       const embers = fx.create3DEmbers(new THREE.Vector3(0, 0.2, 0), 0.9, 3.0, 80, 333);
+      const embersAlt = fx.create3DEmbers(new THREE.Vector3(0, 0.2, 0), 0.9, 3.0, 80, 334);
 
       const snapshotAttr = obj => Array.from(obj.geometry.getAttribute('position').array.slice(0, 24));
 
       rain.update(0.0);
+      rainAlt.update(0.0);
       const rain0 = snapshotAttr(rain.object);
+      const rain0Alt = snapshotAttr(rainAlt.object);
       rain.update(1.0);
       const rain1A = snapshotAttr(rain.object);
       rain.update(0.0);
@@ -159,7 +180,9 @@ export async function testPbrAndFx(browser) {
       const rain1B = snapshotAttr(rain.object);
 
       dust.update(0.0);
+      dustAlt.update(0.0);
       const dust0 = snapshotAttr(dust.object);
+      const dust0Alt = snapshotAttr(dustAlt.object);
       dust.update(1.0);
       const dust1A = snapshotAttr(dust.object);
       dust.update(0.0);
@@ -167,7 +190,9 @@ export async function testPbrAndFx(browser) {
       const dust1B = snapshotAttr(dust.object);
 
       embers.update(0.0);
+      embersAlt.update(0.0);
       const embers0 = snapshotAttr(embers.object);
+      const embers0Alt = snapshotAttr(embersAlt.object);
       embers.update(1.0);
       const embers1A = snapshotAttr(embers.object);
       embers.update(0.0);
@@ -185,6 +210,9 @@ export async function testPbrAndFx(browser) {
         cacheHits,
         texChecks,
         cacheResetOk,
+        concreteSeedDiff,
+        facadeSeedDiff,
+        wetTileSeedDiff,
         isConeMesh: cone instanceof THREE.Mesh && cone.material instanceof THREE.ShaderMaterial,
         isFireSkyMesh: fireSky instanceof THREE.Mesh && fireSky.material instanceof THREE.ShaderMaterial,
         isStormSkyMesh: stormSky instanceof THREE.Mesh && stormSky.material instanceof THREE.ShaderMaterial,
@@ -192,10 +220,13 @@ export async function testPbrAndFx(browser) {
         shaderFrag,
         rainMoved: JSON.stringify(rain0) !== JSON.stringify(rain1A),
         rainDet: JSON.stringify(rain1A) === JSON.stringify(rain1B),
+        rainSeedDiff: JSON.stringify(rain0) !== JSON.stringify(rain0Alt),
         dustMoved: JSON.stringify(dust0) !== JSON.stringify(dust1A),
         dustDet: JSON.stringify(dust1A) === JSON.stringify(dust1B),
+        dustSeedDiff: JSON.stringify(dust0) !== JSON.stringify(dust0Alt),
         embersMoved: JSON.stringify(embers0) !== JSON.stringify(embers1A),
         embersDet: JSON.stringify(embers1A) === JSON.stringify(embers1B),
+        embersSeedDiff: JSON.stringify(embers0) !== JSON.stringify(embers0Alt),
         lightningRangeOk: lightningSamples.every(v => typeof v === 'number' && v >= 0 && v <= 1),
         lightningPeakOk: Math.max(...lightningSamples) > 0.2 && Math.min(...lightningSamples) === 0,
         lightningDet: fx.deterministicLightning(1.25, 4.0, 0.2) === fx.deterministicLightning(1.25, 4.0, 0.2),
@@ -214,6 +245,9 @@ export async function testPbrAndFx(browser) {
       assert.strictEqual(chk.ok, true, `${k} must have non-zero pixel variance (spread=${chk.spread})`);
     }
     assert.strictEqual(res.cacheResetOk, true, 'clearPbrCache() must reset cached textures');
+    assert.strictEqual(res.concreteSeedDiff, true, 'createConcreteMaps must produce distinct pixels for distinct seeds');
+    assert.strictEqual(res.facadeSeedDiff, true, 'createCityFacadeMaps must produce distinct emissive pixels for distinct seeds');
+    assert.strictEqual(res.wetTileSeedDiff, true, 'createWetTileMaps must produce distinct roughness pixels for distinct seeds');
 
     assert.strictEqual(res.isConeMesh, true, 'createVolumetricConeMesh must return ShaderMaterial Mesh');
     assert.strictEqual(res.isFireSkyMesh, true, 'createFirewatchSkyDome must return ShaderMaterial Mesh');
@@ -228,10 +262,13 @@ export async function testPbrAndFx(browser) {
 
     assert.strictEqual(res.rainMoved, true, 'Rain system must move particles between t=0 and t=1');
     assert.strictEqual(res.rainDet, true, 'Rain system update(t) must be deterministic');
+    assert.strictEqual(res.rainSeedDiff, true, 'Rain system must produce distinct initial positions for distinct seeds');
     assert.strictEqual(res.dustMoved, true, 'Dust motes must move particles between t=0 and t=1');
     assert.strictEqual(res.dustDet, true, 'Dust motes update(t) must be deterministic');
+    assert.strictEqual(res.dustSeedDiff, true, 'Dust motes must produce distinct initial positions for distinct seeds');
     assert.strictEqual(res.embersMoved, true, 'Embers must move particles between t=0 and t=1');
     assert.strictEqual(res.embersDet, true, 'Embers update(t) must be deterministic');
+    assert.strictEqual(res.embersSeedDiff, true, 'Embers must produce distinct initial positions for distinct seeds');
     assert.strictEqual(res.lightningRangeOk, true, 'deterministicLightning must return values in [0, 1]');
     assert.strictEqual(res.lightningPeakOk, true, 'deterministicLightning must flash (>0.2) and return to 0');
     assert.strictEqual(res.lightningDet, true, 'deterministicLightning must be deterministic');

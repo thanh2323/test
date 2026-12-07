@@ -266,7 +266,7 @@ export function create3DRainSystem(bounds = {}, count = 240, seed = 101, colorHe
   const spanY = Math.max(0.5, yMax - yMin);
   const spanZ = Math.max(0.1, zMax - zMin);
 
-  const rand = rng(hash('rain3d', seed));
+  const rand = rng(hash(`rain3d:${seed}`));
   const drops = [];
   for (let i = 0; i < count; i++) {
     drops.push({
@@ -325,7 +325,7 @@ export function create3DDustMotes(origin, target, spreadAngle = 0.26, count = 22
   const right = new THREE.Vector3().crossVectors(beamDir, refUp).normalize();
   const realUp = new THREE.Vector3().crossVectors(right, beamDir).normalize();
 
-  const rand = rng(hash('dust3d', seed));
+  const rand = rng(hash(`dust3d:${seed}`));
   const motes = [];
   const tanHalf = Math.tan(clamp(spreadAngle, 0.05, 1.2));
   for (let i = 0; i < count; i++) {
@@ -381,7 +381,7 @@ export function create3DDustMotes(origin, target, spreadAngle = 0.26, count = 22
 export function create3DEmbers(origin, radius = 0.8, height = 2.6, count = 120, seed = 303) {
   const orig = toVec3(origin, [0, 0, 0]);
   const spanH = Math.max(0.5, height);
-  const rand = rng(hash('embers3d', seed));
+  const rand = rng(hash(`embers3d:${seed}`));
   const sparks = [];
   const colors = new Float32Array(count * 3);
   const cHot = new THREE.Color('#ffd36e');
