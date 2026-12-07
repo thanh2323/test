@@ -119,7 +119,7 @@ async function runTests() {
       [],
       `checkScene must accept all 10 overlay types with 0 errors, got: ${JSON.stringify(report.errors)}`
     );
-    console.log('PASS 1/4: static overlay files, checkScene registration, determinism & hygiene');
+    console.log('PASS 1/5: static overlay files, checkScene registration, determinism & hygiene');
   }
 
   const browser = await launchBrowser();
@@ -206,7 +206,16 @@ async function runTests() {
         `Missing O.* overlay registrations: ${JSON.stringify(OVERLAY_NAMES.filter(n => !registered.includes(n)))}`
       );
 
-      // Lint at t = 0.5 and t = 2.9 (near end of shot where water clamps at 0 and stamina clamps at 100)
+      // Lint at t = 0.05 (choice_ab entrance slideY active), t = 0.5, and t = 2.9 (clamping bounds)
+      const lintEnter16 = await page.evaluate(() => window.lint(0.05));
+      assert.deepStrictEqual(lintEnter16, [], `16:9 Night scene lint(0.05) during choice_ab entrance must have 0 issues, got: ${JSON.stringify(lintEnter16)}`);
+      const drawnEnter16 = await captureDrawnTexts(page, 0.05);
+      const enterChoice16 = drawnEnter16.filter(d => d.text.includes('Lên sân thượng') || d.text.includes('Xuống hầm xe') || d.text.includes('An toàn hơn'));
+      assert.ok(enterChoice16.length >= 2, '16:9 choice_ab should render during entrance at tl=0.05');
+      for (const box of enterChoice16) {
+        assert.ok(box.y1 <= 1080 - 42, `16:9 choice_ab during entrance (tl=0.05) must stay above 42px bottom cinema bar, got y1=${box.y1.toFixed(1)}`);
+      }
+
       const lintMid = await page.evaluate(() => window.lint(0.5));
       assert.deepStrictEqual(lintMid, [], `16:9 Night scene lint(0.5) must have 0 issues, got: ${JSON.stringify(lintMid)}`);
 
@@ -235,7 +244,7 @@ async function runTests() {
 
       page.checkError();
       await page.close();
-      console.log('PASS 2/4: 16:9 Night HUD clamping [0,100], <25% alert, radar, choice_ab, sfx_text, cinema_bars (0 lint issues)');
+      console.log('PASS 2/5: 16:9 Night HUD clamping [0,100], <25% alert, radar, choice_ab entrance/pick, sfx_text, cinema_bars (0 lint issues)');
     }
 
     // 2. 16:9 Day scene: callout, subtitle_cinema, inventory_popup, and day_card shot (0 lint issues)
@@ -309,7 +318,7 @@ async function runTests() {
 
       page.checkError();
       await page.close();
-      console.log('PASS 3/4: 16:9 Day scene (callout, subtitle_cinema, inventory_popup) & day_card (0 lint issues)');
+      console.log('PASS 3/5: 16:9 Day scene (callout, subtitle_cinema, inventory_popup) & day_card (0 lint issues)');
     }
 
     // 3. 9:16 Shorts scene: hud_panel top safe-zone, inventory_popup, captions_short in y=1260..1440,
@@ -438,7 +447,103 @@ async function runTests() {
       assert.strictEqual(consoleErrors.length, 0, `9:16 Shorts console errors: ${consoleErrors.join('; ')}`);
       page.checkError();
       await page.close();
-      console.log('PASS 4/4: 9:16 Shorts safe-zone HUD, inventory_popup, captions_short (y=1260..1440) & choice_ab auto-yield (0 lint issues)');
+      console.log('PASS 4/5: 9:16 Shorts safe-zone HUD, inventory_popup, captions_short (y=1260..1440) & choice_ab auto-yield (0 lint issues)');
+    }
+
+    // 4. Regression guards: 9:16 long HUD location (no overlap), choice_ab entrance at tl=0.05, lower-right radar_map clamping
+    {
+      const sceneEdge9x16 = {
+        width: 1080,
+        height: 1920,
+        fps: 30,
+        theme: 'night',
+        shots: [
+          {
+            start: 0,
+            end: 2.0,
+            bg: { set: 'corridor_blackout', time: 'night' },
+            cam: 'still',
+            els: [
+              {
+                type: 'hud_panel',
+                day: 'NGÀY 12 · 23:45',
+                location: 'CHUNG CƯ CŨ TẦNG 14 · KHU B · MẤT ĐIỆN TOÀN THÀNH PHỐ ĐÊM BÃO SỐ 9 RẤT DÀI',
+                stats: [
+                  { label: 'NƯỚC', val: 48, color: '#38BDF8' },
+                  { label: 'PIN ĐÈN', val: 20, color: '#F4B41A' },
+                ],
+              },
+              {
+                type: 'radar_map',
+                x: 900,
+                y: 1500,
+                title: 'RADAR · HẦM B2',
+                player: [0.35, 0.5],
+                coneAngle: 0,
+                threats: [{ x: 0.82, y: 0.5, label: 'NGUY HIỂM' }],
+              },
+              {
+                type: 'choice_ab',
+                t0: 1.0,
+                y: 1380,
+                a: { title: 'Chạy lên cầu thang thoát hiểm', sub: 'An toàn hơn · Mất sức' },
+                b: { title: 'Ẩn sau xe tải gần lối ra', sub: 'Nguy hiểm · Tiết kiệm pin' },
+                countdown: 5,
+              },
+            ],
+          },
+        ],
+      };
+
+      const page = await openEngine(browser, sceneEdge9x16);
+
+      // (a) 9:16 hud_panel with very long location + (c) lower-right radar_map (x:900, y:1500) at t=0.5
+      const lintRadarHud = await page.evaluate(() => window.lint(0.5));
+      assert.deepStrictEqual(
+        lintRadarHud,
+        [],
+        `9:16 long HUD location + lower-right radar_map must have 0 lint issues, got: ${JSON.stringify(lintRadarHud)}`
+      );
+
+      const drawn05 = await captureDrawnTexts(page, 0.5);
+      const headBox = drawn05.find(d => d.text.includes('NGÀY 12'));
+      const locBox = drawn05.find(d => d.text.includes('CHUNG CƯ'));
+      assert.ok(headBox && locBox, `Expected both HUD head and truncated location to render, got: ${JSON.stringify(drawn05.map(d => d.text))}`);
+      assert.ok(
+        headBox.x1 + 8 < locBox.x0,
+        `9:16 HUD head (x1=${headBox.x1.toFixed(1)}) must not overlap long location (x0=${locBox.x0.toFixed(1)})`
+      );
+
+      const radarBoxes = drawn05.filter(d => d.text.includes('RADAR') || d.text.includes('NGUY HIỂM'));
+      assert.ok(radarBoxes.length >= 1, 'Lower-right radar_map should render clamped inside 9:16 safe zone');
+      for (const box of radarBoxes) {
+        assert.ok(box.x1 <= 1080 * 0.845, `Clamped 9:16 radar_map "${box.text}" must stay <= 0.84*W, got x1=${box.x1.toFixed(1)}`);
+        assert.ok(box.y1 <= 1920 * 0.805, `Clamped 9:16 radar_map "${box.text}" must stay <= 0.80*H, got y1=${box.y1.toFixed(1)}`);
+      }
+
+      // (b) 9:16 choice_ab during entrance at tl = 0.05 (t = 1.05, t0 = 1.0)
+      // Remove radar_map before checking choice_ab alone so they don't intentionally sit at same y
+      await page.evaluate(() => {
+        window.SCENE.shots[0].els = window.SCENE.shots[0].els.filter(el => el.type !== 'radar_map');
+      });
+      const lintChoiceEnter = await page.evaluate(() => window.lint(1.05));
+      assert.deepStrictEqual(
+        lintChoiceEnter,
+        [],
+        `9:16 choice_ab during entrance (tl=0.05) must have 0 lint issues, got: ${JSON.stringify(lintChoiceEnter)}`
+      );
+
+      const drawnEnter9 = await captureDrawnTexts(page, 1.05);
+      const choiceEnterBoxes = drawnEnter9.filter(d => d.text.includes('Chạy lên') || d.text.includes('Ẩn sau xe') || d.text.includes('Nguy hiểm'));
+      assert.ok(choiceEnterBoxes.length >= 2, '9:16 choice_ab should render during entrance at tl=0.05');
+      for (const box of choiceEnterBoxes) {
+        assert.ok(box.y1 <= 1920 * 0.805, `9:16 choice_ab during entrance (tl=0.05) must stay <= 0.80*H, got y1=${box.y1.toFixed(1)}`);
+        assert.ok(box.x1 <= 1080 * 0.845, `9:16 choice_ab during entrance (tl=0.05) must stay <= 0.84*W, got x1=${box.x1.toFixed(1)}`);
+      }
+
+      page.checkError();
+      await page.close();
+      console.log('PASS 5/5: 9:16 long HUD location spacing, lower-right radar_map clamp & choice_ab tl=0.05 entrance safe-zone (0 lint issues)');
     }
 
     console.log('ALL HUD & CAPTIONS TESTS PASSED');

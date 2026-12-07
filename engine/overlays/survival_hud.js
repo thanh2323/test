@@ -205,13 +205,14 @@ O.hud_panel = (e, t, tl, sh) => {
     c.fillStyle = '#F4B41A';
     const leftTitleMax = locText ? w * 0.44 : w - padX * 2;
     const fittedHead = fitText(headText, leftTitleMax);
+    const headW = c.measureText(fittedHead).width;
     c.fillText(fittedHead, x + padX, headCy);
 
     if (locText) {
       c.font = F.ui(16, 700);
       c.textAlign = 'right';
       c.fillStyle = '#E2E8F0';
-      const rightMax = w - padX * 2 - Math.min(leftTitleMax, c.measureText(fittedHead).width) - 18 * K;
+      const rightMax = w - padX * 2 - Math.min(leftTitleMax, headW) - 18 * K;
       if (rightMax > 60 * K) {
         c.fillText(fitText(locText, rightMax), x + w - padX, headCy);
       }
@@ -324,12 +325,17 @@ O.radar_map = (e, t, tl) => {
   const enter = EASE.eo(seg(tl, 0, 0.24));
   const w = (e.w ?? (PORTRAIT ? 250 : 264)) * K;
   const h = (e.h ?? (PORTRAIT ? 174 : 182)) * K;
-  const x = e.x != null
-    ? clamp(e.x * K, 20 * K, W - w - 20 * K)
-    : (PORTRAIT ? W - w - 36 * K : W - w - 46 * K);
-  const y = e.y != null
-    ? (PORTRAIT ? Math.max(e.y * K, H * 0.102) : e.y * K)
-    : (PORTRAIT ? 350 * K : 64 * K);
+  let x = e.x != null ? e.x * K : (PORTRAIT ? W - w - 36 * K : W - w - 46 * K);
+  let y = e.y != null ? e.y * K : (PORTRAIT ? 350 * K : 64 * K);
+
+  if (PORTRAIT) {
+    y = clamp(y, H * 0.105, H * 0.80 - h);
+    const maxX = (y + h > H * 0.45) ? (W * 0.84 - w) : (W - w - 24 * K);
+    x = clamp(x, 24 * K, Math.max(24 * K, maxX));
+  } else {
+    x = clamp(x, 20 * K, W - w - 20 * K);
+    y = clamp(y, 50 * K, H - h - 50 * K);
+  }
 
   const title = String(e.title || 'RADAR').toUpperCase();
   const pulse = 0.5 + 0.5 * Math.sin(t * 6.5);
@@ -609,7 +615,8 @@ O.choice_ab = (e, t, tl) => {
     const totalH = cardH * 2 + gap;
     const maxY = H * 0.80 - totalH;
     const minY = H * 0.12 + (hasCountdown ? 42 * K : 0);
-    const baseY = clamp((e.y ?? 1244) * K, minY, maxY) + slideY;
+    const targetY = clamp((e.y ?? 1230) * K, minY, Math.max(minY, maxY - 28 * K));
+    const baseY = clamp(targetY + slideY, minY, maxY);
 
     if (hasCountdown) {
       const barY = baseY - 30 * K;
@@ -673,7 +680,10 @@ O.choice_ab = (e, t, tl) => {
     const totalW = cardW * 2 + gap;
     const xA = (W - totalW) * 0.5;
     const xB = xA + cardW + gap;
-    const y = clamp((e.y ?? 914) * K, 120 * K, H - cardH - 54 * K) + slideY;
+    const minY = 120 * K;
+    const maxY = H - cardH - 54 * K;
+    const targetY = clamp((e.y ?? 908) * K, minY, Math.max(minY, maxY - 20 * K));
+    const y = clamp(targetY + slideY, minY, maxY);
 
     if (hasCountdown) {
       const barW = 240 * K;
