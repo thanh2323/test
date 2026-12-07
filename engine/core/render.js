@@ -9,6 +9,7 @@ import {
   drawFloorSpill, drawMist, drawGodRays, drawLightningFlash,
   drawEmbers, applyAtmospherePostFX,
 } from '../look/atmosphere.js';
+import { render3DShot } from '../3d/renderer3d.js';
 
 let bufCanvas = null;
 let bufCtx = null;
@@ -272,13 +273,43 @@ function resolveDofBlur(sh, els, tl) {
   return hasActiveCloseup ? 3.5 * K : 0;
 }
 
-function renderShot(sh, t) {
+function renderOverlays(els, t, tl, sh) {
+  for (const e of els) {
+    const fn = O[e.type];
+    if (!fn) continue;
+    const t0 = e.t0 ?? 0;
+    const dur = e.dur ?? Infinity;
+    if (tl < t0 || tl > t0 + dur) continue;
+    const elT = stepTime(tl - t0, e.stepFps ?? 0);
+    c.save();
+    if (e.opacity != null) c.globalAlpha *= clamp(e.opacity, 0, 1);
+    fn(e, t, elT, sh);
+    c.restore();
+  }
+}
+
+function renderShot(sh, t, idx = 0, opts = {}) {
   const tl = t - (sh.base ?? sh.start);
   const bgCfg = sh.bg || {};
   const worldMode = bgCfg.time || sh.theme || S.theme || 'night';
   setWorldTime(worldMode);
 
   const els = Array.isArray(sh.els) ? sh.els : [];
+
+  if (S.mode === '3d' || sh.mode === '3d') {
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.filter = 'none';
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+    render3DShot(sh, t, sh.id ?? idx, opts);
+    renderOverlays(els, t, tl, sh);
+    c.restore();
+    c.filter = 'none';
+    c.globalCompositeOperation = 'source-over';
+    return;
+  }
+
   const cam = camTransform(sh, t - sh.start);
   const layer = bgCfg.set && BG_LAYERS[bgCfg.set];
   const bgFn = !layer && bgCfg.set && BG_SET[bgCfg.set];
@@ -372,18 +403,7 @@ function renderShot(sh, t) {
   applyAtmospherePostFX({ t, ...(sh.atmo || {}), ...(sh.postfx || {}) });
 
   // Lớp 5: HUD & Overlay (O.*, không gian màn hình)
-  for (const e of els) {
-    const fn = O[e.type];
-    if (!fn) continue;
-    const t0 = e.t0 ?? 0;
-    const dur = e.dur ?? Infinity;
-    if (tl < t0 || tl > t0 + dur) continue;
-    const elT = stepTime(tl - t0, e.stepFps ?? 0);
-    c.save();
-    if (e.opacity != null) c.globalAlpha *= clamp(e.opacity, 0, 1);
-    fn(e, t, elT, sh);
-    c.restore();
-  }
+  renderOverlays(els, t, tl, sh);
 
   c.restore();
   c.filter = 'none';
@@ -420,10 +440,11 @@ export function draw(t = 0) {
     const td = sh.transDur ?? 0.35;
     if (localT < td) {
       ensureBuffers();
-      renderShot(prev, Math.min(prev.end - 1e-4, t));
+      const keepKeys = [prev.id ?? (idx - 1), sh.id ?? idx];
+      renderShot(prev, Math.min(prev.end - 1e-4, t), idx - 1, { keepKeys });
       bufCtx.clearRect(0, 0, W, H);
       bufCtx.drawImage(cv, 0, 0);
-      renderShot(sh, t);
+      renderShot(sh, t, idx, { keepKeys });
       c.save();
       c.globalAlpha = 1 - eo(localT / td);
       c.drawImage(bufCanvas, 0, 0);
@@ -434,12 +455,13 @@ export function draw(t = 0) {
     const td = sh.transDur ?? 0.28;
     if (localT < td) {
       ensureBuffers();
+      const keepKeys = [prev.id ?? (idx - 1), sh.id ?? idx];
       const u = eio(localT / td);
       const dir = sh.whipDir || 'left';
-      renderShot(prev, Math.min(prev.end - 1e-4, t));
+      renderShot(prev, Math.min(prev.end - 1e-4, t), idx - 1, { keepKeys });
       bufCtx.clearRect(0, 0, W, H);
       bufCtx.drawImage(cv, 0, 0);
-      renderShot(sh, t);
+      renderShot(sh, t, idx, { keepKeys });
       curCtx.clearRect(0, 0, W, H);
       curCtx.drawImage(cv, 0, 0);
 
@@ -467,14 +489,14 @@ export function draw(t = 0) {
       const u = localT / td;
       const flashCol = sh.flashColor || '#FFF6D6';
       if (u < 0.5) {
-        renderShot(prev, Math.min(prev.end - 1e-4, t));
+        renderShot(prev, Math.min(prev.end - 1e-4, t), idx - 1);
         const a = eo(u * 2) * 0.92;
         c.save();
         c.fillStyle = rgba(flashCol, a);
         c.fillRect(0, 0, W, H);
         c.restore();
       } else {
-        renderShot(sh, t);
+        renderShot(sh, t, idx);
         const a = (1 - eo((u - 0.5) * 2)) * 0.92;
         c.save();
         c.fillStyle = rgba(flashCol, a);
@@ -485,7 +507,7 @@ export function draw(t = 0) {
     }
   }
 
-  renderShot(sh, t);
+  renderShot(sh, t, idx);
 
   // Chuyển cảnh dip-to-dark (nửa sau khi vào shot hiện tại, hoặc nửa đầu trước khi sang shot kế tiếp)
   let dipAlpha = 0;

@@ -31,12 +31,30 @@ const shot = (page, t) => page.evaluate(async t => {
   try { return document.getElementById('c').toDataURL('image/jpeg', .92).slice(23); } catch { return null; }
 }, t).then(b64 => b64 ? Buffer.from(b64, 'base64') : snap(page));
 
+async function openSceneBrowser() {
+  const wantsGpu = scene.mode === '3d' && (opt('--gpu') || 'auto') !== 'off';
+  if (wantsGpu) {
+    let browser = null;
+    try {
+      browser = await launchBrowser(true);
+      const page = await openEngine(browser, scene);
+      const rendererName = await gpuRenderer(page);
+      if (rendererName !== 'none') return { browser, page };
+      await browser.close();
+    } catch {
+      if (browser) await browser.close().catch(() => {});
+    }
+  }
+  const browser = await launchBrowser(false);
+  const page = await openEngine(browser, scene);
+  return { browser, page };
+}
+
 if (opt('--stills')) {
   const dir = opt('--dir') || 'stills';
   fs.mkdirSync(dir, { recursive: true });
-  const browser = await launchBrowser();
+  const { browser, page } = await openSceneBrowser();
   try {
-    const page = await openEngine(browser, scene);
     for (const t of opt('--stills').split(',').map(Number)) fs.writeFileSync(path.join(dir, `t_${t}.jpg`), await shot(page, t));
     page.checkError();
     if (!has('--no-lint')) { const l = await lintScene(page, scene); if (l.length) { console.log('Vấn đề hình ảnh:'); printReport({ errors: [], warnings: [] }, l); } }
@@ -134,9 +152,9 @@ async function pickMode() {
 const silent = path.join(tmp, 'silent.mp4');
 try {
   if (!has('--no-lint')) {
-    const browser = await launchBrowser();
+    const { browser, page } = await openSceneBrowser();
     try {
-      const l = await lintScene(await openEngine(browser, scene), scene);
+      const l = await lintScene(page, scene);
       if (l.length) { console.log('Vấn đề hình ảnh:'); printReport({ errors: [], warnings: [] }, l); }
     } finally { await browser.close(); }
   }

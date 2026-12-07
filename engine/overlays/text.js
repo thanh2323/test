@@ -152,13 +152,25 @@ O.callout = (e, t, tl) => {
   const body = String(e.text ?? '').trim();
   if (!title && !body) return;
 
+  let axLogical = e.ax ?? (W / K) * 0.65;
+  let ayLogical = e.ay ?? (H / K) * 0.62;
+  const has3DPin = e.pin3d != null || (typeof e.pinName === 'string' && e.pinName.trim() !== '');
+  if (has3DPin && typeof window !== 'undefined' && typeof window.ENGINE?._project3D === 'function') {
+    const proj = window.ENGINE._project3D(e.pin3d ?? e.pinName);
+    if (!proj || !proj.visible || proj.ndcZ > 1 || !Number.isFinite(proj.x) || !Number.isFinite(proj.y)) {
+      return;
+    }
+    axLogical = clamp(proj.x, 24, W / K - 24);
+    ayLogical = clamp(proj.y, 50, H / K - 50);
+  }
+
   const lineProg = EASE.eo(seg(tl, 0, 0.28));
   const boxProg = EASE.eo(seg(tl, 0.10, 0.36));
   const borderCol = resolveTone(e.tone, '#F4B41A');
   const titleCol = readableToneOnGlass(e.tone, '#F4B41A');
 
-  const ax = (e.ax ?? (W / K) * 0.65) * K;
-  const ay = (e.ay ?? (H / K) * 0.62) * K;
+  const ax = axLogical * K;
+  const ay = ayLogical * K;
 
   const padX = (PORTRAIT ? 18 : 16) * K;
   const padY = (PORTRAIT ? 14 : 12) * K;
@@ -182,8 +194,12 @@ O.callout = (e, t, tl) => {
   const gapTB = title && bodyLines.length ? 4 * K : 0;
   const cardH = padY * 2 + titleH + gapTB + bodyLines.length * bodyLineH;
 
-  let bx = (e.bx ?? ((e.ax ?? 960) - 320)) * K;
-  let by = (e.by ?? ((e.ay ?? 540) - 140)) * K;
+  const fallbackBx = has3DPin
+    ? (axLogical > (W / K) * 0.5 ? axLogical - 340 : axLogical + 90)
+    : ((e.ax ?? 960) - 320);
+  const fallbackBy = has3DPin ? (ayLogical - 130) : ((e.ay ?? 540) - 140);
+  let bx = (e.bx ?? fallbackBx) * K;
+  let by = (e.by ?? fallbackBy) * K;
 
   // Giữ khung chú thích luôn nằm trong khung hình & vùng an toàn Shorts 9:16
   if (PORTRAIT) {

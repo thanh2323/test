@@ -112,11 +112,19 @@ function engineInfo(sceneDir) {
     }
     return out.join('\n');
   };
-  const added = name => [...src.matchAll(new RegExp(`Object\\.assign\\(${name}, \\{([\\s\\S]*?)\\n\\}\\);`, 'g'))].map(x => x[1]).join('\n');
+  const added = name => [...src.matchAll(new RegExp(`Object\\.assign\\(${name},\\s*\\{([\\s\\S]*?)\\n\\}\\);`, 'g'))].map(x => x[1]).join('\n');
   const keys = b => [...b.matchAll(/^\s*(\w+)\s*:/gm)].map(x => x[1]);
+  const collectRegistry = name => [...new Set([
+    ...keys(block(name)),
+    ...keys(added(name)),
+    ...[...src.matchAll(new RegExp(`^\\s*${name}\\.(\\w+)\\s*=`, 'gm'))].map(x => x[1]),
+    ...[...src.matchAll(new RegExp(`^\\s*${name}\\[['"](\\w+)['"]\\]\\s*=`, 'gm'))].map(x => x[1]),
+  ])];
   return {
     types,
-    props: [...new Set([...keys(block('PROP')), ...keys(added('PROP')), ...[...src.matchAll(/^PROP\.(\w+)\s*=/gm)].map(x => x[1])])]
+    props: collectRegistry('PROP'),
+    props3d: collectRegistry('PROP_3D'),
+    sets3d: collectRegistry('SET_3D'),
   };
 }
 
@@ -132,6 +140,10 @@ const REQUIRED = {
 };
 const TONES = ['amber', 'cyan', 'red', 'green', 'slate', 'light', 'dark'];
 const TRANSITIONS = ['cut', 'fade', 'dip', 'whip', 'flash_light'];
+const CAM_MODES_ALL = new Set([
+  'still', 'breathe', 'push_stop', 'handheld_tense', 'shake', 'cuts', 'keys',
+  'over_shoulder_push', 'dolly', 'orbit', 'low_angle_hero',
+]);
 const near = (name, list) => list.map(n => [n, lev(name, n)]).sort((a, b) => a[1] - b[1]).filter(x => x[1] <= 3).map(x => x[0])[0];
 function lev(a, b) {
   const d = [...Array(b.length + 1).keys()];
@@ -146,9 +158,12 @@ export function checkScene(scene, scenePath, words = null) {
   const errors = [], warnings = [], info = engineInfo(path.dirname(scenePath)), dir = path.dirname(scenePath);
   const W = scene.width ?? 1080, H = scene.height ?? 1920;
   if (W % 2 || H % 2) errors.push(`width/height phải là số chẵn (đang là ${W}×${H})`);
+  if (scene.mode != null && !['2d', '3d'].includes(scene.mode)) warnings.push(`mode "${scene.mode}" không hợp lệ (chọn '2d' hoặc '3d')`);
   if (!Array.isArray(scene.shots) || !scene.shots.length) { errors.push('scene không có shot nào'); return { errors, warnings }; }
+  const sceneIs3D = scene.mode === '3d';
   scene.shots.forEach((sh, i) => {
     const at = `shot ${i + 1} (${sh.start}–${sh.end}s)`, dur = sh.end - sh.start;
+    const is3D = sceneIs3D || sh.mode === '3d';
     if (typeof sh.start !== 'number' || typeof sh.end !== 'number' || !(dur > 0)) { errors.push(`${at}: start/end không hợp lệ`); return; }
     if (i === 0 && sh.start > .05) warnings.push(`${at}: shot đầu nên bắt đầu ở 0`);
     if (i > 0) {
@@ -157,12 +172,44 @@ export function checkScene(scene, scenePath, words = null) {
       if (gap < -.05) warnings.push(`${at}: chồng ${(-gap).toFixed(2)}s lên shot trước`);
     }
     if (sh.trans && !TRANSITIONS.includes(sh.trans)) warnings.push(`${at}: trans "${sh.trans}" không hợp lệ`);
+    const rawCam = sh.cam3d ?? sh.cam;
+    if (rawCam != null) {
+      const camMode = typeof rawCam === 'string' ? rawCam : rawCam?.mode;
+      if (camMode && !CAM_MODES_ALL.has(String(camMode).trim().toLowerCase())) {
+        warnings.push(`${at}: cam mode "${camMode}" không xác định`);
+      }
+    }
+    if (is3D) {
+      const bgSet = sh.bg?.set;
+      if (bgSet && info.sets3d.length > 0 && !info.sets3d.includes(bgSet) && !String(bgSet).startsWith('__') && !String(bgSet).startsWith('fallback_') && !scene.props) {
+        errors.push(`${at}: bg.set "${bgSet}" không có trong SET_3D, chọn: ${info.sets3d.join(', ')}`);
+      }
+      if (sh.hero3d !== undefined && typeof sh.hero3d !== 'boolean' && (typeof sh.hero3d !== 'object' || sh.hero3d === null || Array.isArray(sh.hero3d))) {
+        errors.push(`${at}: hero3d phải là object hoặc boolean`);
+      }
+      if (sh.props3d !== undefined) {
+        if (!Array.isArray(sh.props3d)) {
+          errors.push(`${at}: props3d phải là mảng`);
+        } else {
+          sh.props3d.forEach((p, pi) => {
+            if (!p || typeof p !== 'object' || !p.kind) errors.push(`${at}, props3d[${pi}]: thiếu trường "kind"`);
+            else if (!info.props3d.includes(p.kind)) errors.push(`${at}, props3d[${pi}]: kind "${p.kind}" không có trong PROP_3D, chọn: ${info.props3d.join(', ')}`);
+          });
+        }
+      }
+    }
     if (!Array.isArray(sh.els)) { errors.push(`${at}: thiếu mảng els`); return; }
     sh.els.forEach((e, k) => {
       const el = `${at}, element ${k + 1} (${e.type})`, ty = info.types[e.type];
       if (!ty) { const s = near(String(e.type), Object.keys(info.types)); errors.push(`${el}: type không tồn tại${s ? `, có phải "${s}"?` : ''}`); return; }
       for (const f of REQUIRED[e.type] || []) if (e[f] == null) errors.push(`${el}: thiếu trường "${f}"`);
       if (e.type === 'prop' && e.kind && !info.props.includes(e.kind)) errors.push(`${el}: kind "${e.kind}" không có, chọn: ${info.props.join(', ')}`);
+      if (e.type === 'callout' && e.pin3d != null && (!Array.isArray(e.pin3d) || e.pin3d.length !== 3 || e.pin3d.some(v => typeof v !== 'number'))) {
+        errors.push(`${el}: pin3d phải là mảng [x, y, z]`);
+      }
+      if (e.type === 'callout' && e.pinName != null && (typeof e.pinName !== 'string' || !e.pinName.trim())) {
+        errors.push(`${el}: pinName phải là chuỗi không rỗng`);
+      }
       if (e.t0 != null && typeof e.t0 !== 'number') errors.push(`${el}: t0 phải là số`);
       else if ((e.t0 || 0) >= dur + (sh.base != null ? sh.start - sh.base : 0)) warnings.push(`${el}: t0=${e.t0} nằm ngoài shot dài ${dur.toFixed(2)}s`);
       if (e.tone && !TONES.includes(e.tone) && !/^#[0-9a-f]{6}$/i.test(e.tone)) warnings.push(`${el}: tone "${e.tone}" không hợp lệ`);
