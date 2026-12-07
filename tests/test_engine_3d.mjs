@@ -315,27 +315,53 @@ export async function testHero3DAndProps3D(browser) {
         'survival_crate_3d',
       ];
 
+      function countInvalidMaterials(root) {
+        let bad = 0;
+        root.traverse(obj => {
+          if (obj.isMesh) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (!m || m.isMaterial !== true) bad++;
+            }
+          }
+        });
+        return bad;
+      }
+
       const propStats = {};
       for (const name of expectedProps) {
         const fn = window.ENGINE?.PROP_3D?.[name];
         if (typeof fn !== 'function') {
-          propStats[name] = { exists: false, meshCount: 0, isGroup: false };
+          propStats[name] = { exists: false, meshCount: 0, isGroup: false, badMats: -1 };
           continue;
         }
         const built = fn({ seed: 42 });
         let meshCount = 0;
+        let badMats = 0;
         if (built?.group instanceof THREE.Group) {
           built.group.traverse(obj => {
             if (obj.isMesh) meshCount++;
           });
+          badMats = countInvalidMaterials(built.group);
         }
         propStats[name] = {
           exists: true,
           isGroup: built?.group instanceof THREE.Group,
           meshCount,
+          badMats,
           hasUpdate: typeof built?.update === 'function',
         };
       }
+
+      // Verify survival_crate_3d hinged lid stays connected to rear hinge (0, 0.24, -0.22)
+      const crate = propsMod.createSurvivalCrate3D({});
+      crate.group.updateMatrixWorld(true);
+      const lidHingeGroup = crate.group.children.find(ch => ch.isGroup && ch.children.length === 1);
+      const crateLidAttached = Boolean(
+        lidHingeGroup &&
+        Math.abs(lidHingeGroup.position.y - 0.24) < 0.02 &&
+        Math.abs(lidHingeGroup.position.z + 0.22) < 0.02
+      );
 
       // Verify campfire deterministic update
       const campfireA = propsMod.createCampfire3D({ seed: 77 });
@@ -347,23 +373,26 @@ export async function testHero3DAndProps3D(browser) {
       campfireA.update(0.65);
       const flamePos1Repeat = campfireA.group.children.map(ch => `${ch.position.y.toFixed(4)}:${ch.scale.y.toFixed(4)}`).join(',');
 
-      // Verify all 6 poses, 6 expressions, 6 holds
+      // Verify all 6 poses, 6 expressions, 6 holds + valid materials
       const poses = ['stand_alert', 'walk_move', 'crouch_hide', 'act_use', 'lookout_radio', 'closeup_face'];
       const exprs = ['focused', 'tense', 'sweat', 'shock', 'relieved', 'determined'];
       const holds = ['flashlight', 'radio', 'water', 'tool', 'map', 'none'];
 
       const comboErrors = [];
+      let heroBadMats = 0;
       for (const pose of poses) {
         const h = heroMod.createHero3D({ pose, expr: 'focused', hold: 'flashlight' });
         h.update(0.3);
         if (!(h.group instanceof THREE.Group)) comboErrors.push(`pose:${pose}`);
         if (!h.flashlightOrigin || !h.spotLight) comboErrors.push(`pose-light:${pose}`);
+        heroBadMats += countInvalidMaterials(h.group);
         h.dispose();
       }
       for (const expr of exprs) {
         const h = heroMod.createHero3D({ pose: 'closeup_face', expr, hold: 'none' });
         h.update(0.3);
         if (!(h.group instanceof THREE.Group)) comboErrors.push(`expr:${expr}`);
+        heroBadMats += countInvalidMaterials(h.group);
         h.dispose();
       }
       for (const hold of holds) {
@@ -372,8 +401,36 @@ export async function testHero3DAndProps3D(browser) {
         if (!(h.group instanceof THREE.Group)) comboErrors.push(`hold:${hold}`);
         if (hold === 'flashlight' && (!h.flashlightOrigin || !h.spotLight)) comboErrors.push('hold-flashlight-missing');
         if (hold !== 'flashlight' && h.spotLight !== null) comboErrors.push(`hold-unexpected-spot:${hold}`);
+        heroBadMats += countInvalidMaterials(h.group);
         h.dispose();
       }
+
+      // Verify crouch_hide boots stay cleanly near y = 0 (not sunk underground)
+      const crouchHero = heroMod.createHero3D({ pose: 'crouch_hide', expr: 'focused', hold: 'flashlight', beam: false });
+      const crouchBox = new THREE.Box3();
+      const crouchMinYs = [];
+      for (const ct of [0.0, 0.75, 1.5]) {
+        crouchHero.update(ct);
+        crouchHero.group.updateMatrixWorld(true);
+        crouchBox.setFromObject(crouchHero.group);
+        crouchMinYs.push(Number(crouchBox.min.y.toFixed(4)));
+      }
+      crouchHero.dispose();
+
+      // Verify arm TubeGeometry boundingSphere updates dynamically (not stale from initial straight-down curve)
+      const radioHero = heroMod.createHero3D({ pose: 'lookout_radio', expr: 'focused', hold: 'radio', actionAt: 0.2 });
+      radioHero.update(0.0);
+      const bs0 = radioHero.parts.rightArmMesh.geometry.boundingSphere.clone();
+      radioHero.update(0.8);
+      const bs1 = radioHero.parts.rightArmMesh.geometry.boundingSphere.clone();
+      const armBoundsUpdated = bs1.center.y > bs0.center.y + 0.01 && bs1.center.y > 0.36;
+      radioHero.dispose();
+
+      // Verify spotLight is disposed cleanly in hero.dispose()
+      const spotHero = heroMod.createHero3D({ pose: 'stand_alert', expr: 'focused', hold: 'flashlight', beam: true });
+      let spotDisposed = false;
+      spotHero.spotLight.addEventListener('dispose', () => { spotDisposed = true; });
+      spotHero.dispose();
 
       // Deterministic walk_move & stand_alert limb transform delta
       function snapshotLimbs(hero) {
@@ -518,9 +575,14 @@ export async function testHero3DAndProps3D(browser) {
 
       return {
         propStats,
+        crateLidAttached,
         campfireChanged: flamePos0 !== flamePos1,
         campfireDet: flamePos1 === flamePos1Repeat,
         comboErrors,
+        heroBadMats,
+        crouchMinYs,
+        armBoundsUpdated,
+        spotDisposed,
         walkChanged: walk0 !== walk09A,
         walkDet: walk09A === walk09B,
         standChanged: stand0 !== stand09,
@@ -543,12 +605,21 @@ export async function testHero3DAndProps3D(browser) {
       assert.strictEqual(st.exists, true, `PROP_3D.${name} must exist`);
       assert.strictEqual(st.isGroup, true, `PROP_3D.${name} must return { group: THREE.Group }`);
       assert.ok(st.meshCount >= 4, `PROP_3D.${name} must have >= 4 meshes (got ${st.meshCount})`);
+      assert.strictEqual(st.badMats, 0, `PROP_3D.${name} must have valid THREE.Material on every mesh (bad=${st.badMats})`);
     }
+    assert.strictEqual(res.crateLidAttached, true, 'survival_crate_3d open lid must pivot from rear hinge (0, 0.24, -0.22)');
     assert.strictEqual(res.propStats.campfire_3d.hasUpdate, true, 'PROP_3D.campfire_3d must expose update(tl)');
     assert.strictEqual(res.campfireChanged, true, 'Campfire update(tl) must animate flame/light');
     assert.strictEqual(res.campfireDet, true, 'Campfire update(tl) must be deterministic');
 
     assert.deepStrictEqual(res.comboErrors, [], `All 6 poses, 6 exprs, 6 holds must build cleanly: ${res.comboErrors.join(', ')}`);
+    assert.strictEqual(res.heroBadMats, 0, `All Hero meshes across poses/exprs/holds must have valid THREE.Material (bad=${res.heroBadMats})`);
+    assert.ok(
+      res.crouchMinYs.every(y => y >= -0.02 && y <= 0.05),
+      `crouch_hide boot soles must rest near y=0 without sinking (got ${JSON.stringify(res.crouchMinYs)})`
+    );
+    assert.strictEqual(res.armBoundsUpdated, true, 'Dynamic TubeGeometry arm sleeves must recompute boundingSphere on updateArm');
+    assert.strictEqual(res.spotDisposed, true, 'hero.dispose() must dispose spotLight');
     assert.strictEqual(res.walkChanged, true, 'walk_move must animate limb transforms between t=0 and t=0.9');
     assert.strictEqual(res.walkDet, true, 'walk_move update(tl) must be deterministic');
     assert.strictEqual(res.standChanged, true, 'stand_alert must animate micro-breathing/scan between t=0 and t=0.9');

@@ -182,7 +182,9 @@ function buildStylizedHeadGeometry() {
       const v = clamp(0.48 + (y / ry) * 0.44, 0.04, 0.96);
       uv.setXY(i, u, v);
     } else {
-      uv.setXY(i, 0.02, 0.02);
+      const u = x >= 0 ? 0.98 : 0.02;
+      const v = clamp(0.48 + (y / ry) * 0.44, 0.04, 0.96);
+      uv.setXY(i, u, v);
     }
   }
 
@@ -508,6 +510,8 @@ function createContinuousSleeveRig(tSegs, rSegs, mat, cuffMat, skinMat, sideSign
     }
     pos.needsUpdate = true;
     geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    geo.computeBoundingBox();
 
     // Đặt cổ tay & bàn tay thẳng mượt theo tiếp tuyến điểm cuối ống tay
     wristPivot.position.copy(_pt);
@@ -658,7 +662,7 @@ export function createHero3D(opts = {}) {
       new THREE.Vector3(sx * 0.048, 0.535, 0.116),
       new THREE.Vector3(sx * 0.056, 0.455, 0.148),
       new THREE.Vector3(sx * 0.052, 0.375, 0.166),
-    ], 0.0045, 8, 6, false);
+    ], 0.0045, 8, 6, strapMat);
     const aglet = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.018, 8), metalMat);
     aglet.position.set(sx * 0.052, 0.368, 0.167);
     torsoPivot.add(eyelet, cord, aglet);
@@ -885,6 +889,8 @@ export function createHero3D(opts = {}) {
     }
     pos.needsUpdate = true;
     geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    geo.computeBoundingBox();
     headPivot.add(new THREE.Mesh(geo, hairMat));
   }
 
@@ -1153,17 +1159,17 @@ export function createHero3D(opts = {}) {
 
     // 1. Khung chậu & lưng trên theo từng tư thế
     if (isCrouch) {
-      pelvisPivot.position.y = 0.50 + breathe * 0.008;
+      pelvisPivot.position.y = 0.606 + breathe * 0.006;
       torsoPivot.rotation.x = 0.36;
       torsoPivot.rotation.y = Math.sin(t * 1.1) * 0.06;
-      legL.hipPivot.rotation.x = -1.08;
-      legL.kneePivot.rotation.x = 1.62;
-      legL.bootPivot.rotation.x = -0.54;
-      legR.hipPivot.rotation.x = -0.82;
-      legR.kneePivot.rotation.x = 1.28;
-      legR.bootPivot.rotation.x = -0.46;
+      legL.hipPivot.rotation.x = -1.06;
+      legL.kneePivot.rotation.x = 1.50;
+      legL.bootPivot.rotation.x = -0.44;
+      legR.hipPivot.rotation.x = -0.68;
+      legR.kneePivot.rotation.x = 1.66;
+      legR.bootPivot.rotation.x = -0.94;
     } else if (isWalk) {
-      pelvisPivot.position.y = 0.78 + Math.abs(Math.sin(walkPhase)) * 0.032;
+      pelvisPivot.position.y = 0.795 + Math.abs(Math.sin(walkPhase)) * 0.032;
       torsoPivot.rotation.x = 0.08;
       torsoPivot.rotation.y = -stride * 0.12;
       legL.hipPivot.rotation.x = stride * 0.56;
@@ -1290,6 +1296,10 @@ export function createHero3D(opts = {}) {
       }
       m.dispose();
     }
+    if (spotLight) {
+      spotLight.shadow?.map?.dispose();
+      spotLight.dispose();
+    }
     if (faceTexture.userData?.shared !== true) faceTexture.dispose();
   }
 
@@ -1310,6 +1320,8 @@ export function createHero3D(opts = {}) {
       browR,
       sweatMesh,
       heldPivot,
+      rightArmMesh: rightArm.mesh,
+      leftArmMesh: leftArm.mesh,
     },
   };
 }

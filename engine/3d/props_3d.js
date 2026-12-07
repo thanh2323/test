@@ -1269,16 +1269,24 @@ export function createSurvivalCrate3D(opts = {}) {
     group.add(wall);
   }
 
-  // Khóa gài vàng hai bên & nắp thùng mở ngả ra sau
+  // Khóa gài vàng phía trước & nắp thùng gắn bản lề thực ở mép sau (0, 0.24, -0.22)
   for (const lx of [-0.18, 0.18]) {
     const latch = new THREE.Mesh(makeBeveledBoxGeo(0.06, 0.05, 0.025, 0.004, 1), latchMat);
     latch.position.set(lx, 0.20, 0.224);
     group.add(latch);
+
+    const hingePin = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 8), latchMat);
+    hingePin.rotation.z = Math.PI * 0.5;
+    hingePin.position.set(lx, 0.24, -0.22);
+    group.add(hingePin);
   }
+  const lidHinge = new THREE.Group();
+  lidHinge.position.set(0, 0.24, -0.22);
+  lidHinge.rotation.x = -1.92;
   const lid = new THREE.Mesh(makeBeveledBoxGeo(0.66, 0.035, 0.46, 0.008, 1), crateMat);
-  lid.position.set(0, 0.42, -0.34);
-  lid.rotation.x = -1.18;
-  group.add(lid);
+  lid.position.set(0, 0.018, 0.23);
+  lidHinge.add(lid);
+  group.add(lidHinge);
 
   // 1. Trạm pin dự phòng có thanh LED xanh & quai xách vàng
   const powerBox = new THREE.Mesh(makeBeveledBoxGeo(0.22, 0.18, 0.16, 0.014, 1), batteryMat);
