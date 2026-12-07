@@ -9,7 +9,9 @@ import { initReady } from './core/lint.js';
 import './look/world/survival_sets.js';
 import './elements/hero_aovang.js';
 import './elements/survival_props.js';
-// [Task 5] Import survival_hud.js, text.js tại đây
+// [Task 5] HUD sinh tồn kính mờ, radar, lựa chọn A/B, phụ đề Shorts & chữ
+import './overlays/survival_hud.js';
+import './overlays/text.js';
 
 const propsTask = ctx.S.props ? import(ctx.S.props) : Promise.resolve();
 initReady(propsTask);
