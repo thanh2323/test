@@ -96,12 +96,21 @@ class TestInfra(unittest.TestCase):
                     os.makedirs(slug_dir, exist_ok=True)
                     with open(os.path.join(slug_dir, 'sample.txt'), 'w', encoding='utf-8') as f:
                         f.write('anh-ao-vang')
+                    for cache_dir in ('.render-cache', '.voice-cache', '.aav-cache', '.aav-render-tmp'):
+                        cpath = os.path.join(slug_dir, cache_dir)
+                        os.makedirs(cpath, exist_ok=True)
+                        with open(os.path.join(cpath, 'ephemeral.bin'), 'w', encoding='utf-8') as f:
+                            f.write('cached')
                     evidence.run('pilot-test')
                     fp = os.path.join(slug_dir, 'van-tay.sha256')
                     self.assertTrue(os.path.isfile(fp))
                     with open(fp, encoding='utf-8') as f:
                         fp_text = f.read()
                     self.assertIn('sample.txt', fp_text)
+                    self.assertNotIn('.render-cache', fp_text)
+                    self.assertNotIn('.voice-cache', fp_text)
+                    self.assertNotIn('.aav-cache', fp_text)
+                    self.assertNotIn('.aav-render-tmp', fp_text)
                 finally:
                     evidence.ROOT = old_root
             finally:

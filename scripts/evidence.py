@@ -20,7 +20,7 @@ def run(name):
     out = os.path.join(d, 'van-tay.sha256')
     rows = []
     for base, dirs, files in os.walk(d):
-        dirs[:] = [x for x in dirs if x != '.render-cache']
+        dirs[:] = [x for x in dirs if x not in ('.render-cache', '.voice-cache') and not x.startswith('.aav-')]
         for f in sorted(files):
             p = os.path.join(base, f)
             if os.path.abspath(p) == os.path.abspath(out):
