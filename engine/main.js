@@ -5,7 +5,10 @@ import * as atmo from './look/atmosphere.js';
 import { draw } from './core/render.js';
 import { initReady } from './core/lint.js';
 
-// [Task 4] Import hero_aovang.js, survival_sets.js, survival_props.js tại đây
+// [Task 4] Nhân vật Anh Áo Vàng, 6+1 bối cảnh sinh tồn VN & 8 đạo cụ sinh tồn
+import './look/world/survival_sets.js';
+import './elements/hero_aovang.js';
+import './elements/survival_props.js';
 // [Task 5] Import survival_hud.js, text.js tại đây
 
 const propsTask = ctx.S.props ? import(ctx.S.props) : Promise.resolve();
