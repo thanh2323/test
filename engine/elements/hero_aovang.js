@@ -486,7 +486,7 @@ function drawLeg(hipX, hipY, footX, footY, isBack, rimCol, light, crouchAmt = 0)
 function drawParkaTorso(rimCol, light, tl, crouchAmt = 0) {
   const lean = crouchAmt * 20;
   const topY = -268 + crouchAmt * 18;
-  const botY = -124 - crouchAmt * 14;
+  const botY = -124 - crouchAmt * 2;
   const flutter = Math.sin(tl * 3.1) * (T.time === 'night' ? 3.2 : 1.6);
 
   c.save();
