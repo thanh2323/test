@@ -1037,12 +1037,238 @@ export async function testRenderer3DAndIntegration(browser) {
   console.log('PASS §3: 3D camera_rig (7 modes), Build-Once-Per-Shot renderer3d + VRAM disposal, pin3d callouts, letterbox/HUD lint & SwiftShader fallback');
 }
 
+export async function testFlagshipSets3D(browser) {
+  assertNoMathRandom('engine/3d/sets/corridor_blackout.js');
+  assertNoMathRandom('engine/3d/sets/rooftop_storm.js');
+  assertNoMathRandom('engine/3d/sets/cutaway_3d.js');
+  assertNoMathRandom('engine/3d/sets/index.js');
+
+  const scene = {
+    mode: '3d',
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    theme: 'night',
+    shots: [
+      {
+        start: 0,
+        end: 2.5,
+        bg: { set: 'corridor_blackout', time: 'night', rain: true, lightning: true },
+        cam: 'still',
+        els: [
+          {
+            type: 'hud_panel',
+            day: 3,
+            time: '22:15',
+            location: 'CHUNG CƯ TẦNG 14 · MẤT ĐIỆN',
+            stats: { water: 34, battery: 18, stamina: 72 },
+          },
+        ],
+      },
+      {
+        start: 2.5,
+        end: 5.0,
+        bg: { set: 'rooftop_storm', time: 'day', rain: false },
+        cam: 'still',
+        els: [],
+      },
+      {
+        start: 5.0,
+        end: 8.0,
+        bg: { set: 'cutaway_3d', time: 'night', rain: true },
+        cam: 'still',
+        els: [
+          {
+            type: 'callout',
+            pinName: 'rooftop_a',
+            bx: 340,
+            by: 190,
+            title: 'PHƯƠNG ÁN A',
+            text: 'Lên sân thượng hứng nước mưa',
+            tone: 'amber',
+          },
+          {
+            type: 'callout',
+            pinName: 'floor_14',
+            bx: 320,
+            by: 470,
+            title: 'TẦNG 14',
+            text: 'Vị trí hiện tại của Anh Áo Vàng',
+            tone: 'cyan',
+          },
+          {
+            type: 'callout',
+            pinName: 'basement_b2',
+            bx: 1560,
+            by: 820,
+            title: 'HẦM B2 NGẬP',
+            text: 'Nguy cơ ngập sâu & thiếu oxy',
+            tone: 'red',
+          },
+        ],
+      },
+    ],
+  };
+
+  const report = checkScene(scene, path.join(ROOT, 'tests/flagship-3d-scene.json'));
+  assert.deepStrictEqual(report.errors, [], `checkScene must accept flagship 3D sets, got: ${JSON.stringify(report.errors)}`);
+
+  const page = await openEngine(browser, scene);
+  const consoleErrors = [];
+  page.on('console', msg => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+
+  try {
+    const res = await page.evaluate(async () => {
+      const sets = window.ENGINE?.SET_3D || {};
+      const names = ['corridor_blackout', 'rooftop_storm', 'cutaway_3d'];
+      const registered = Object.fromEntries(names.map(n => [n, typeof sets[n] === 'function']));
+      if (!Object.values(registered).every(Boolean)) {
+        return { registered };
+      }
+
+      const cv = document.getElementById('c');
+      const ctx2d = cv.getContext('2d');
+      const gl = document.getElementById('c3d')?.getContext('webgl2') || document.getElementById('c3d')?.getContext('webgl');
+
+      function frameMetrics() {
+        const d = ctx2d.getImageData(0, 0, cv.width, cv.height).data;
+        let sum = 0;
+        let sumSq = 0;
+        let n = 0;
+        let blownWhite = 0;
+        for (let i = 0; i < d.length; i += 16) {
+          const r = d[i];
+          const g = d[i + 1];
+          const b = d[i + 2];
+          const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          sum += lum;
+          sumSq += lum * lum;
+          n++;
+          if (r >= 252 && g >= 252 && b >= 252) blownWhite++;
+        }
+        const mean = sum / Math.max(1, n);
+        const variance = Math.max(0, sumSq / Math.max(1, n) - mean * mean);
+        return {
+          mean,
+          variance,
+          blownRatio: blownWhite / Math.max(1, n),
+          png: cv.toDataURL('image/png').slice(22),
+          glErr: gl ? gl.getError() : 0,
+        };
+      }
+
+      await window.render(0.0);
+      const corr0 = frameMetrics();
+      await window.render(1.5);
+      const corr15A = frameMetrics();
+      await window.render(1.5);
+      const corr15B = frameMetrics();
+
+      await window.render(2.5);
+      const roof0 = frameMetrics();
+      await window.render(4.0);
+      const roof15 = frameMetrics();
+
+      await window.render(5.0);
+      const cut0 = frameMetrics();
+      await window.render(6.5);
+      const cut15 = frameMetrics();
+
+      const cutPins = {
+        rooftop_a: window.ENGINE._project3D('rooftop_a'),
+        floor_14: window.ENGINE._project3D('floor_14'),
+        basement_b2: window.ENGINE._project3D('basement_b2'),
+        elevator_stuck: window.ENGINE._project3D('elevator_stuck'),
+      };
+
+      const THREE = await import('three');
+      const tmpScene = new THREE.Scene();
+      const directCut = sets.cutaway_3d(tmpScene, { time: 'night', rain: true }, {});
+      const rawPins = directCut?.pins ? structuredClone(directCut.pins) : null;
+      directCut?.dispose?.();
+      tmpScene.clear();
+
+      return {
+        registered,
+        corr: {
+          mean: corr0.mean,
+          variance: corr0.variance,
+          blownRatio: corr0.blownRatio,
+          animated: corr0.png !== corr15A.png,
+          det: corr15A.png === corr15B.png,
+          glErr: corr0.glErr || corr15A.glErr,
+        },
+        roof: {
+          mean: roof0.mean,
+          variance: roof0.variance,
+          blownRatio: roof0.blownRatio,
+          animated: roof0.png !== roof15.png,
+          glErr: roof0.glErr || roof15.glErr,
+        },
+        cut: {
+          mean: cut0.mean,
+          variance: cut0.variance,
+          blownRatio: cut0.blownRatio,
+          animated: cut0.png !== cut15.png,
+          glErr: cut0.glErr || cut15.glErr,
+          rawPins,
+          projPins: cutPins,
+        },
+      };
+    });
+
+    for (const n of ['corridor_blackout', 'rooftop_storm', 'cutaway_3d']) {
+      assert.strictEqual(res.registered?.[n], true, `SET_3D.${n} must be registered`);
+    }
+
+    assert.strictEqual(res.corr.glErr, 0, 'corridor_blackout must produce 0 WebGL errors');
+    assert.strictEqual(res.roof.glErr, 0, 'rooftop_storm must produce 0 WebGL errors');
+    assert.strictEqual(res.cut.glErr, 0, 'cutaway_3d must produce 0 WebGL errors');
+
+    assert.ok(res.corr.variance >= 45, `corridor_blackout pixel variance must be >= 45 (got ${res.corr.variance.toFixed(1)})`);
+    assert.ok(res.roof.variance >= 45, `rooftop_storm pixel variance must be >= 45 (got ${res.roof.variance.toFixed(1)})`);
+    assert.ok(res.cut.variance >= 45, `cutaway_3d pixel variance must be >= 45 (got ${res.cut.variance.toFixed(1)})`);
+
+    assert.ok(res.corr.mean >= 14, `corridor_blackout(night) mean luminance must be >= 14 (got ${res.corr.mean.toFixed(2)})`);
+    const lumGap = res.roof.mean - res.corr.mean;
+    assert.ok(lumGap >= 35, `rooftop_storm(day) - corridor_blackout(night) mean luminance gap must be >= 35 (got +${lumGap.toFixed(2)})`);
+
+    assert.ok(res.corr.blownRatio < 0.03, `corridor_blackout blown white pixel ratio must be < 3% (got ${(res.corr.blownRatio * 100).toFixed(2)}%)`);
+    assert.ok(res.roof.blownRatio < 0.04, `rooftop_storm blown white pixel ratio must be < 4% (got ${(res.roof.blownRatio * 100).toFixed(2)}%)`);
+    assert.ok(res.cut.blownRatio < 0.03, `cutaway_3d blown white pixel ratio must be < 3% (got ${(res.cut.blownRatio * 100).toFixed(2)}%)`);
+
+    assert.strictEqual(res.corr.animated, true, 'corridor_blackout update(0.0) vs update(1.5) must animate visibly');
+    assert.strictEqual(res.corr.det, true, 'corridor_blackout repeated render at t=1.5 must be deterministic');
+    assert.strictEqual(res.roof.animated, true, 'rooftop_storm update(0.0) vs update(1.5) must animate visibly');
+    assert.strictEqual(res.cut.animated, true, 'cutaway_3d update(0.0) vs update(1.5) must animate visibly');
+
+    for (const pinKey of ['rooftop_a', 'floor_14', 'basement_b2', 'elevator_stuck']) {
+      const raw = res.cut.rawPins?.[pinKey];
+      assert.ok(Array.isArray(raw) && raw.length === 3 && raw.every(Number.isFinite), `cutaway_3d must expose finite pins.${pinKey}`);
+      const proj = res.cut.projPins?.[pinKey];
+      assert.strictEqual(proj?.visible, true, `cutaway_3d pins.${pinKey} must project visibly inside 1920x1080 frame`);
+    }
+
+    const lintIssues = await lintScene(page, scene);
+    assert.deepStrictEqual(lintIssues, [], `Flagship 3D scene with HUD & pinName callouts must have 0 lint issues, got: ${JSON.stringify(lintIssues)}`);
+
+    assert.deepStrictEqual(consoleErrors, [], `Browser console must have 0 errors, got: ${JSON.stringify(consoleErrors)}`);
+    page.checkError();
+    console.log('PASS §4: High-detail flagship 3D sets (corridor_blackout, rooftop_storm, cutaway_3d), lighting contrast, pins & live FX animation');
+  } finally {
+    await page.close();
+  }
+}
+
 async function runAll() {
   const browser = await launchBrowser(true);
   try {
     await testPbrAndFx(browser);
     await testHero3DAndProps3D(browser);
     await testRenderer3DAndIntegration(browser);
+    await testFlagshipSets3D(browser);
     console.log('ALL 3D ENGINE TESTS PASSED');
   } finally {
     await browser.close();
