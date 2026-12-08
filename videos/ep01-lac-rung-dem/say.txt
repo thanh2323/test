@@ -1,0 +1,7 @@
+# Bảng phiên âm hỗ trợ VieNeu-TTS v3 Turbo (giọng Adam) cho ep01-lac-rung-dem
+# Định dạng: từ gốc trong script.txt = cách đọc tiếng Việt tự nhiên
+Max Planck = Mắc Pờ lăng
+GPS = gi pi ét
+STOP = xờ tốp
+milimet = mi li mét
+mililit = mi li lít

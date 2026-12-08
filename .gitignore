@@ -1,29 +1,40 @@
-# Thư viện cài lại được
+# Thư viện & môi trường ảo cài lại được
 node_modules/
 __pycache__/
 *.pyc
+*.pyo
 .pytest_cache/
 .codegraph/
+venv/
+.venv/
 
-# Work-in-progress điều phối nội bộ
+# Work-in-progress điều phối nội bộ & hệ điều hành
 .superpowers/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
 
-# File nặng không đưa vào git (lưu bằng vân tay SHA-256 trong videos/<chủ-đề>/van-tay.sha256)
+# File media nặng không đưa vào git (lưu bằng vân tay SHA-256 trong videos/<slug>/van-tay.sha256)
 *.mp4
 *.wav
 *.webm
 *.mov
 *.mp3
+*.part.mp4
 
-# Bộ đệm trung gian & file tạm render/voice
+# Bộ đệm trung gian & ảnh xem thử render/voice
 .render-cache/
 .voice-cache/
 .aav-*
+videos/*/stills/
+brand/visual-lab/spike-3d/
 
 # Tư liệu tham khảo bên ngoài (bản quyền bên thứ ba): chỉ giữ ghi chú *.md trong git
 brain/reference/*
 !brain/reference/.gitkeep
 !brain/reference/**/*.md
 
-# Khóa API cục bộ: tuyệt đối không đưa vào git
+# Khóa API & cấu hình bí mật cục bộ: tuyệt đối không đưa vào git
 .env
+.env.*
